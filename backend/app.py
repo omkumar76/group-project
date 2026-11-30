@@ -9,6 +9,8 @@ from synchronization.readers_writers import ReadersWriters
 from synchronization.dining_philosophers import DiningPhilosophers
 from synchronization.sleeping_barber import SleepingBarber
 
+from file_system.virtual_disk import VirtualDisk
+
 app = Flask(__name__)
 CORS(app)
 
@@ -25,6 +27,9 @@ barber_thread = threading.Thread(
 customer_counter = 0
 
 barber_thread.start()
+
+
+disk = VirtualDisk(total_blocks=100)
 
 @app.route("/")
 def home():
@@ -119,7 +124,6 @@ def consume():
 
 # READER-WRITER APIs
 
-@app.route("/api/readers-writers/status", methods=["GET"])
 @app.route("/api/readers-writers/status", methods=["GET"])
 def rw_status():
     with rw.condition:
@@ -255,5 +259,113 @@ def add_customer():
         "message": f"Customer {customer_id} arrived",
         "customer_id": customer_id
     }), 202
+
+# MINI FILE SYSTEM APIs
+
+@app.route("/api/file-system/status", methods=["GET"])
+def file_system_status():
+    status = disk.get_status()
+    status["files"] = disk.list_files()
+    status["directories"] = disk.list_directories()
+    return jsonify(status)
+
+
+@app.route("/api/file-system/files", methods=["GET"])
+def get_files():
+    return jsonify({
+        "files": disk.list_files()
+    })
+
+
+@app.route("/api/file-system/files", methods=["POST"])
+def create_file():
+    data = request.get_json(silent=True) or {}
+
+    filename = data.get("filename")
+    content = data.get("content")
+
+    if not isinstance(filename, str) or not filename.strip():
+        return jsonify({"error": "Filename is required"}), 400
+
+    if not isinstance(content, str):
+        return jsonify({"error": "File content is required"}), 400
+
+    success = disk.create_file(filename.strip(), content)
+
+    if not success:
+        return jsonify({
+            "error": "File already exists or insufficient disk space"
+        }), 409
+
+    return jsonify({
+        "message": "File created successfully",
+        "filename": filename.strip()
+    }), 201
+
+
+@app.route("/api/file-system/files/<filename>", methods=["GET"])
+def open_file(filename):
+    content = disk.open_file(filename)
+
+    if content is None:
+        return jsonify({"error": "File not found"}), 404
+
+    return jsonify({
+        "filename": filename,
+        "content": content
+    })
+
+
+@app.route("/api/file-system/files/<filename>", methods=["DELETE"])
+def delete_file(filename):
+    if not disk.remove_file(filename):
+        return jsonify({"error": "File not found"}), 404
+
+    return jsonify({
+        "message": "File deleted successfully",
+        "filename": filename
+    })
+
+
+@app.route("/api/file-system/files/<filename>/info", methods=["GET"])
+def file_info(filename):
+    info = disk.get_file_info(filename)
+
+    if info is None:
+        return jsonify({"error": "File not found"}), 404
+
+    return jsonify(info)
+
+
+@app.route("/api/file-system/directories", methods=["GET"])
+def get_directories():
+    return jsonify({
+        "directories": disk.list_directories()
+    })
+
+
+@app.route("/api/file-system/directories", methods=["POST"])
+def create_directory():
+    data = request.get_json(silent=True) or {}
+    dirname = data.get("name")
+
+    if not isinstance(dirname, str) or not dirname.strip():
+        return jsonify({"error": "Directory name is required"}), 400
+
+    dirname = dirname.strip()
+
+    if not disk.create_directory(dirname):
+        return jsonify({
+            "error": "Directory already exists"
+        }), 409
+
+    return jsonify({
+        "message": "Directory created successfully",
+        "name": dirname
+    }), 201
+
+
+
+
 if __name__ == "__main__":
     app.run(debug=True, port=5000, threaded=True)
