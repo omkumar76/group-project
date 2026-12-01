@@ -283,6 +283,7 @@ def create_file():
 
     filename = data.get("filename")
     content = data.get("content")
+    parent = data.get("parent", "root")
 
     if not isinstance(filename, str) or not filename.strip():
         return jsonify({"error": "Filename is required"}), 400
@@ -290,16 +291,23 @@ def create_file():
     if not isinstance(content, str):
         return jsonify({"error": "File content is required"}), 400
 
-    success = disk.create_file(filename.strip(), content)
+    if not isinstance(parent, str) or not parent.strip():
+        return jsonify({"error": "Invalid parent directory"}), 400
+
+    filename = filename.strip()
+    parent = parent.strip()
+
+    success = disk.create_file(filename, content, parent)
 
     if not success:
         return jsonify({
-            "error": "File already exists or insufficient disk space"
+            "error": "File already exists, directory not found, or insufficient disk space"
         }), 409
 
     return jsonify({
         "message": "File created successfully",
-        "filename": filename.strip()
+        "filename": filename,
+        "parent": parent
     }), 201
 
 
@@ -337,6 +345,7 @@ def file_info(filename):
     return jsonify(info)
 
 
+# Get all directories in the file system
 @app.route("/api/file-system/directories", methods=["GET"])
 def get_directories():
     return jsonify({
@@ -344,24 +353,37 @@ def get_directories():
     })
 
 
+# Get complete directory tree
+@app.route("/api/file-system/tree", methods=["GET"])
+def get_directory_tree():
+    tree = disk.get_directory_tree()
+    return jsonify(tree)
+
+
 @app.route("/api/file-system/directories", methods=["POST"])
 def create_directory():
     data = request.get_json(silent=True) or {}
     dirname = data.get("name")
+    parent = data.get("parent", "root")
 
     if not isinstance(dirname, str) or not dirname.strip():
         return jsonify({"error": "Directory name is required"}), 400
 
-    dirname = dirname.strip()
+    if not isinstance(parent, str) or not parent.strip():
+        return jsonify({"error": "Invalid parent directory"}), 400
 
-    if not disk.create_directory(dirname):
+    dirname = dirname.strip()
+    parent = parent.strip()
+
+    if not disk.create_directory(dirname, parent):
         return jsonify({
-            "error": "Directory already exists"
+            "error": "Directory already exists or parent directory not found"
         }), 409
 
     return jsonify({
         "message": "Directory created successfully",
-        "name": dirname
+        "name": dirname,
+        "parent": parent
     }), 201
 
 

@@ -5,16 +5,54 @@ class VirtualDisk:
         self.blocks = [None] * total_blocks
         self.fat = [-1] * total_blocks
         self.directory = {}
-        self.directories = {"root"}
+        self.directories = {
+    "root": {
+        "parent": None,
+        "children": [],
+        "files": []
+    }
+}
+        
+        self.read_count = 0
+        self.write_count = 0
+        self.delete_count = 0
 
-    def create_directory(self, dirname):
-        if dirname in self.directory or dirname in self.directories:
+    def create_directory(self, dirname, parent="root"):
+        if parent not in self.directories:
             return False
+        if dirname in self.directories:
+           return False
+        path = f"{parent}/{dirname}"
+        self.directories[path] = {
+        "parent": parent,
+        "children": [],
+        "files": []
+    }
+        self.directories[parent]["children"].append(path)
 
-        self.directories.add(dirname)
         return True
+
     def list_directories(self):
-        return sorted(self.directories)
+        return sorted(self.directories.keys())
+
+    def get_directory_tree(self, path="root"):
+        if path not in self.directories:
+            return None
+
+        directory = self.directories[path]
+
+        tree = {
+            "name": path.split("/")[-1],
+            "files": directory["files"],
+            "children": []
+        }
+
+        for child in directory["children"]:
+            tree["children"].append(
+                self.get_directory_tree(child)
+            )
+
+        return tree
 
     def allocate_blocks(self, data):
         required_blocks = max(1, (len(data) + 99) // 100)
@@ -32,6 +70,7 @@ class VirtualDisk:
         for i, block in enumerate(allocated):
             start = i * 100
             self.blocks[block] = data[start:start + 100]
+            self.write_count += 1
 
             if i < len(allocated) - 1:
                 self.fat[block] = allocated[i + 1]
@@ -40,17 +79,21 @@ class VirtualDisk:
 
         return allocated
 
-    def create_file(self, filename, data):
-        if filename in self.directory:
+    def create_file(self, filename, data, parent="root"):
+        if parent not in self.directories:
             return False
-
+        if filename in self.directories[parent]["files"]:
+            return False
+        file_key = filename if parent == "root" else f"{parent}/{filename}"
+        if file_key in self.directory:
+            return False
         allocated = self.allocate_blocks(data)
-
         if allocated is None:
             return False
-
-        self.directory[filename] = allocated[0]
+        self.directory[file_key] = allocated[0]
+        self.directories[parent]["files"].append(filename)
         return True
+
     def open_file(self, filename):
         if filename not in self.directory:
             return None
@@ -58,6 +101,7 @@ class VirtualDisk:
         start_block = self.directory[filename]
 
         return self.read_file(start_block)
+    
     def remove_file(self, filename):
         if filename not in self.directory:
             return False
@@ -65,10 +109,21 @@ class VirtualDisk:
         start_block = self.directory[filename]
 
         if self.delete_file(start_block):
-           del self.directory[filename]
+            del self.directory[filename]
+            if "/" in filename:
+                parent, actual_filename = filename.rsplit("/", 1)
+            else:
+                parent = "root"
+                actual_filename = filename
+
+        if parent in self.directories:
+            if actual_filename in self.directories[parent]["files"]:
+                self.directories[parent]["files"].remove(actual_filename)
+
         return True
 
         return False
+
     def list_files(self):
         return list(self.directory.keys())
     
@@ -105,6 +160,7 @@ class VirtualDisk:
 
         while current != -2:
             result.append(self.blocks[current])
+            self.read_count += 1
             current = self.fat[current]
 
         return "".join(result)
@@ -121,6 +177,7 @@ class VirtualDisk:
         while current != -2:
             next_block = self.fat[current]
             self.blocks[current] = None
+            self.delete_count += 1
             self.fat[current] = -1
             current = next_block
 
@@ -134,5 +191,10 @@ class VirtualDisk:
             "used_blocks": used,
             "free_blocks": self.total_blocks - used,
             "fat": self.fat,
-            "blocks": self.blocks
+            "blocks": self.blocks,
+            "read_operations": self.read_count,
+            "write_operations": self.write_count,
+            "delete_operations": self.delete_count
+
         }
+
