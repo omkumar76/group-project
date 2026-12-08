@@ -8,8 +8,8 @@ import threading
 from synchronization.readers_writers import ReadersWriters
 from synchronization.dining_philosophers import DiningPhilosophers
 from synchronization.sleeping_barber import SleepingBarber
-
 from file_system.virtual_disk import VirtualDisk
+from process_thread.process_manager import ProcessManager
 
 app = Flask(__name__)
 CORS(app)
@@ -28,8 +28,8 @@ customer_counter = 0
 
 barber_thread.start()
 
-
 disk = VirtualDisk(total_blocks=100)
+pm = ProcessManager()
 
 @app.route("/")
 def home():
@@ -386,8 +386,137 @@ def create_directory():
         "parent": parent
     }), 201
 
+# PROCESS AND THREAD SIMULATOR APIs
 
+@app.route("/api/processes", methods=["POST"])
+def create_process():
+    data = request.get_json(silent=True) or {}
 
+    name = data.get("name")
+    priority = data.get("priority", 1)
+    memory = data.get("memory", 0)
+
+    if not isinstance(name, str) or not name.strip():
+        return jsonify({"error": "Process name is required"}), 400
+
+    process = pm.create_process(name.strip(), priority, memory)
+
+    return jsonify(process), 201
+@app.route("/api/processes", methods=["GET"])
+def get_processes():
+    processes = pm.get_all_processes()
+
+    return jsonify({
+        "processes": processes
+    })
+@app.route("/api/processes/<int:pid>/threads", methods=["POST"])
+def create_thread(pid):
+    data = request.get_json(silent=True) or {}
+
+    name = data.get("name")
+    burst_time = data.get("burst_time", 0)
+
+    if not isinstance(name, str) or not name.strip():
+        return jsonify({"error": "Thread name is required"}), 400
+
+    thread = pm.create_thread(pid, name.strip(), burst_time)
+
+    if thread is None:
+        return jsonify({"error": "Process not found"}), 404
+
+    return jsonify(thread), 201
+@app.route("/api/threads", methods=["GET"])
+def get_threads():
+    threads = pm.get_all_threads()
+
+    return jsonify({
+        "threads": threads
+    })
+@app.route("/api/threads/<int:tid>", methods=["GET"])
+def get_thread(tid):
+    thread = pm.get_thread(tid)
+
+    if thread is None:
+        return jsonify({"error": "Thread not found"}), 404
+
+    return jsonify(thread)
+@app.route("/api/processes/<int:pid>/state", methods=["PATCH"])
+def update_process_state(pid):
+    data = request.get_json(silent=True) or {}
+
+    new_state = data.get("state")
+
+    if not new_state:
+        return jsonify({"error": "New state is required"}), 400
+
+    result = pm.change_process_state(pid, new_state)
+
+    if result is None:
+        return jsonify({"error": "Process not found"}), 404
+
+    if result is False:
+        return jsonify({"error": "Invalid process state"}), 400
+
+    return jsonify(result)
+@app.route("/api/threads/<int:tid>/state", methods=["PATCH"])
+def update_thread_state(tid):
+    data = request.get_json(silent=True) or {}
+
+    new_state = data.get("state")
+
+    if not new_state:
+        return jsonify({"error": "New state is required"}), 400
+
+    result = pm.change_thread_state(tid, new_state)
+
+    if result is None:
+        return jsonify({"error": "Thread not found"}), 404
+
+    if result is False:
+        return jsonify({"error": "Invalid thread state"}), 400
+
+    return jsonify(result)
+@app.route("/api/processes/<int:pid>", methods=["DELETE"])
+def terminate_process(pid):
+    result = pm.terminate_process(pid)
+
+    if result is None:
+        return jsonify({"error": "Process not found"}), 404
+
+    return jsonify({
+        "message": "Process terminated successfully",
+        "process": result
+    })
+@app.route("/api/threads/<int:tid>", methods=["DELETE"])
+def terminate_thread(tid):
+    result = pm.terminate_thread(tid)
+
+    if result is None:
+        return jsonify({"error": "Thread not found"}), 404
+
+    return jsonify({
+        "message": "Thread terminated successfully",
+        "thread": result
+    })
+@app.route("/api/processes/<int:pid>/context-switch", methods=["POST"])
+def context_switch(pid):
+    result = pm.context_switch(pid)
+
+    if result is None:
+        return jsonify({"error": "Process not found"}), 404
+
+    if "error" in result:
+        return jsonify(result), 400
+
+    return jsonify(result)
+@app.route("/api/processes/current", methods=["GET"])
+def get_current_process():
+    process = pm.get_current_process()
+
+    if process is None:
+        return jsonify({"message": "No process is currently running"}), 404
+
+    return jsonify(process)
 
 if __name__ == "__main__":
     app.run(debug=True, port=5000, threaded=True)
