@@ -1,481 +1,101 @@
-
-import { useState } from "react";
-
+import { useEffect, useMemo, useState } from "react";
 import ProducerConsumer from "./components/ProducerConsumer";
 import ReadersWriters from "./components/ReadersWriters";
 
+const API = "http://127.0.0.1:5000/api";
 const modules = [
-  {
-    id: 1,
-    title: "Process & Thread Simulator",
-    shortTitle: "Process & Thread",
-    sidebarIcon: "⚙",
-    description: "PCB/TCB, state transitions, context switch, live table",
-    details: [
-      "Create and manage processes",
-      "Explore process states and transitions",
-      "Understand context switching and thread control"
-    ]
-  },
-  {
-    id: 2,
-    title: "CPU Scheduling Laboratory",
-    shortTitle: "CPU Scheduling",
-    sidebarIcon: "📊",
-    description: "FCFS, SJF, RR, Priority, MLFQ with Gantt charts",
-    details: [
-      "Compare FCFS, SJF, Round Robin and Priority scheduling",
-      "Visualize execution with a Gantt chart",
-      "Calculate waiting time and turnaround time"
-    ]
-  },
-  {
-    id: 3,
-    title: "Synchronization Playground",
-    shortTitle: "Synchronization",
-    sidebarIcon: "🔒",
-    description: "Explore four classical synchronization problems",
-    details: []
-  },
-  {
-    id: 4,
-    title: "Deadlock Analyzer",
-    shortTitle: "Deadlock Analyzer",
-    sidebarIcon: "💀",
-    description: "Resource Allocation Graph, Banker's Algorithm, safe sequence",
-    details: [
-      "Build a Resource Allocation Graph",
-      "Run the Banker's Algorithm",
-      "Find safe sequences and detect unsafe states"
-    ]
-  },
-  {
-    id: 5,
-    title: "Memory Management",
-    shortTitle: "Memory Mgmt",
-    sidebarIcon: "🧠",
-    description: "First/Best/Worst Fit, fragmentation, compaction",
-    details: [
-      "Try First Fit, Best Fit and Worst Fit allocation",
-      "Observe internal and external fragmentation",
-      "View memory maps and compaction"
-    ]
-  },
-  {
-    id: 6,
-    title: "Virtual Memory",
-    shortTitle: "Virtual Memory",
-    sidebarIcon: "📄",
-    description: "Page table, FIFO/LRU/Optimal/Clock replacement",
-    details: [
-      "Explore page tables and address translation",
-      "Simulate FIFO, LRU, Optimal and Clock",
-      "Compare page faults across algorithms"
-    ]
-  },
-  {
-    id: 7,
-    title: "Mini File System",
-    shortTitle: "File System",
-    sidebarIcon: "📁",
-    description: "FAT-based virtual disk, shell commands, directory tree",
-    details: [
-      "Explore a FAT-based virtual disk",
-      "Try basic shell and file commands",
-      "Browse a directory tree and analyze block I/O"
-    ]
-  }
+  { id: 1, title: "Process & Thread Simulator", shortTitle: "Process & Thread", icon: "⚙️", description: "Create processes and threads, manage states and context switching." },
+  { id: 2, title: "CPU Scheduling Laboratory", shortTitle: "CPU Scheduling", icon: "📊", description: "Compare FCFS, SJF, Round Robin and Priority scheduling." },
+  { id: 3, title: "Synchronization Playground", shortTitle: "Synchronization", icon: "🔒", description: "Explore producer-consumer, readers-writers, dining philosophers and sleeping barber." },
+  { id: 4, title: "Deadlock Analyzer", shortTitle: "Deadlock Analyzer", icon: "💀", description: "Use the Banker's algorithm to detect safe and unsafe states." },
+  { id: 5, title: "Memory Management", shortTitle: "Memory Mgmt", icon: "🧠", description: "Allocate memory using First Fit, Best Fit and Worst Fit." },
+  { id: 6, title: "Virtual Memory", shortTitle: "Virtual Memory", icon: "📄", description: "Explore page tables and FIFO, LRU and Optimal page replacement." },
+  { id: 7, title: "Mini File System", shortTitle: "File System", icon: "📁", description: "FAT virtual disk and file operations are not included in this build." }
 ];
-
-const synchronizationModules = [
-  {
-    id: 1,
-    title: "Producer–Consumer",
-    description: "Understand buffer management, semaphores and mutual exclusion.",
-    icon: "📦",
-    component: "producer"
-  },
-  {
-    id: 2,
-    title: "Readers–Writers",
-    description: "Explore shared data access and writer-priority synchronization.",
-    icon: "📖",
-    component: "readers"
-  },
-  {
-    id: 3,
-    title: "Dining Philosophers",
-    description: "Understand deadlock prevention and shared resource management.",
-    icon: "🍽️",
-    component: "dining"
-  },
-  {
-    id: 4,
-    title: "Sleeping Barber",
-    description: "Explore semaphores, waiting queues and process synchronization.",
-    icon: "💈",
-    component: "barber"
-  }
+const syncItems = [
+  { id: "producer", title: "Producer–Consumer", icon: "📦", description: "Shared buffer, semaphores and mutex." },
+  { id: "readers", title: "Readers–Writers", icon: "📖", description: "Concurrent readers and exclusive writers." },
+  { id: "dining", title: "Dining Philosophers", icon: "🍽️", description: "Competing philosophers and shared forks." },
+  { id: "barber", title: "Sleeping Barber", icon: "💈", description: "Waiting room, barber and arriving customers." }
 ];
+function Panel({ title, children, className="" }) { return <section className={`rounded-xl border border-slate-700 bg-slate-800/80 p-5 ${className}`}><h3 className="mb-4 text-base font-semibold text-slate-100">{title}</h3>{children}</section>; }
+function Field({ label, ...props }) { return <label className="block text-xs text-slate-400">{label}<input {...props} className="mt-1 w-full rounded-lg border border-slate-600 bg-slate-900 px-3 py-2 text-sm text-white outline-none focus:border-blue-500" /></label>; }
+function Select({ label, value, onChange, options }) { return <label className="block text-xs text-slate-400">{label}<select value={value} onChange={e=>onChange(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-600 bg-slate-900 px-3 py-2 text-sm text-white">{options.map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</select></label>; }
+function Btn({ children, onClick, tone="blue", disabled=false }) { return <button disabled={disabled} onClick={onClick} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-40">{children}</button>; }
+function Stat({ label, value }) { return <div className="rounded-lg bg-slate-900 p-3"><p className="text-xs text-slate-400">{label}</p><p className="mt-1 text-xl font-bold text-blue-300">{value}</p></div>; }
+function ErrorLine({ children }) { return children ? <p className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">{children}</p> : null; }
 
-function Sidebar({ activeModule, onSelect }) {
-  return (
-    <aside className="flex min-h-screen w-full flex-col border-b border-slate-700 bg-slate-800 text-slate-200 md:w-[190px] md:shrink-0 md:border-b-0 md:border-r">
-
-      <div className="border-b border-slate-700 px-4 py-5">
-        <h1 className="text-sm font-bold tracking-tight text-blue-400">
-          Operating System Simulator
-        </h1>
-        <p className="mt-1 text-[10px] text-slate-400">
-          Interactive Learning Lab
-        </p>
-      </div>
-
-      <nav className="flex gap-1 overflow-x-auto p-2 md:flex-col md:gap-2 md:overflow-visible md:pt-3">
-
-        {modules.map((module) => {
-          const isActive = activeModule?.id === module.id;
-
-          return (
-            <button
-              key={module.id}
-              type="button"
-              onClick={() => onSelect(module)}
-              className={`flex min-w-max items-center gap-3 rounded-md px-2 py-3 text-left text-[11px] transition-colors md:w-full ${
-                isActive
-                  ? "bg-slate-700 text-white"
-                  : "text-slate-300 hover:bg-slate-700/70 hover:text-white"
-              }`}
-            >
-              <span className="w-5 text-center text-sm">
-                {module.sidebarIcon}
-              </span>
-
-              <span className="flex-1">{module.shortTitle}</span>
-
-              <span className="text-[10px] text-slate-400">
-                {module.id}
-              </span>
-            </button>
-          );
-        })}
-
-      </nav>
-    </aside>
-  );
+function ProcessSimulator() {
+ const [processes,setProcesses]=useState([]), [threads,setThreads]=useState([]), [name,setName]=useState(""), [priority,setPriority]=useState("1"), [memory,setMemory]=useState("128"), [pid,setPid]=useState(""), [threadName,setThreadName]=useState("Worker"), [burst,setBurst]=useState("5"), [error,setError]=useState(""), [current,setCurrent]=useState(null);
+ async function request(path, opts={}) { const r=await fetch(API+path,{headers:{"Content-Type":"application/json"},...opts}); const d=await r.json(); if(!r.ok) throw Error(d.error||"Request failed"); return d; }
+ async function refresh(){try{const [p,t]=await Promise.all([request("/processes"),request("/threads")]);setProcesses(p.processes);setThreads(t.threads);const c=await fetch(API+"/processes/current");setCurrent(c.ok?await c.json():null);setError("");}catch(e){setError("Backend unavailable. Start Flask with: python app.py");}}
+ useEffect(()=>{refresh()},[]);
+ async function act(fn){try{await fn();await refresh()}catch(e){setError(e.message)}}
+ return <div className="space-y-5"><Panel title="Create Process"><div className="grid gap-3 sm:grid-cols-4"><Field label="Process name" value={name} onChange={e=>setName(e.target.value)} placeholder="e.g. Browser"/><Field label="Priority" type="number" min="1" value={priority} onChange={e=>setPriority(e.target.value)}/><Field label="Memory (KB)" type="number" min="0" value={memory} onChange={e=>setMemory(e.target.value)}/><div className="flex items-end"><Btn onClick={()=>act(async()=>{if(!name.trim())throw Error("Enter a process name");await request("/processes",{method:"POST",body:JSON.stringify({name,priority:Number(priority),memory:Number(memory)})});setName("")})}>Create Process</Btn></div></div></Panel>
+ <Panel title="Process Control"><div className="mb-3 grid gap-3 sm:grid-cols-3"><Stat label="Total processes" value={processes.length}/><Stat label="Total threads" value={threads.length}/><Stat label="Running process" value={current?`P${current.pid}`:"None"}/></div><div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead className="text-slate-400"><tr>{["PID","Name","State","Priority","Memory","Actions"].map(x=><th className="p-2" key={x}>{x}</th>)}</tr></thead><tbody>{processes.map(p=><tr key={p.pid} className="border-t border-slate-700"><td className="p-2">{p.pid}</td><td className="p-2">{p.name}</td><td className="p-2">{p.state}</td><td className="p-2">{p.priority}</td><td className="p-2">{p.memory} KB</td><td className="flex flex-wrap gap-1 p-2"><button className="rounded bg-slate-700 px-2 py-1" onClick={()=>act(()=>request(`/processes/${p.pid}/context-switch`,{method:"POST"}))}>Run</button><button className="rounded bg-slate-700 px-2 py-1" onClick={()=>act(()=>request(`/processes/${p.pid}/state`,{method:"PATCH",body:JSON.stringify({state:"Waiting"})}))}>Wait</button><button className="rounded bg-red-900 px-2 py-1" onClick={()=>act(()=>request(`/processes/${p.pid}`,{method:"DELETE"}))}>Terminate</button></td></tr>)}</tbody></table>{!processes.length&&<p className="p-3 text-sm text-slate-500">No processes created yet.</p>}</div></Panel>
+ <Panel title="Create Thread"><div className="grid gap-3 sm:grid-cols-4"><Select label="Parent process" value={pid} onChange={setPid} options={[{value:"",label:"Select process"},...processes.filter(p=>p.state!=="Terminated").map(p=>({value:String(p.pid),label:`P${p.pid} — ${p.name}`}))]}/><Field label="Thread name" value={threadName} onChange={e=>setThreadName(e.target.value)}/><Field label="Burst time" type="number" min="0" value={burst} onChange={e=>setBurst(e.target.value)}/><div className="flex items-end"><Btn disabled={!pid} onClick={()=>act(async()=>{await request(`/processes/${pid}/threads`,{method:"POST",body:JSON.stringify({name:threadName,burst_time:Number(burst)})})})}>Add Thread</Btn></div></div><div className="mt-4 space-y-2">{threads.map(t=><div key={t.tid} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-900 p-3 text-sm"><span>T{t.tid} · {t.name} · Process {t.pid} · {t.state}</span><button className="rounded bg-red-900 px-2 py-1 text-xs" onClick={()=>act(()=>request(`/threads/${t.tid}`,{method:"DELETE"}))}>Terminate</button></div>)}</div></Panel><ErrorLine>{error}</ErrorLine></div>;
 }
 
-function ModuleCard({ module, onClick }) {
-  return (
-    <button
-      type="button"
-      onClick={() => onClick(module)}
-      className="group flex min-h-[105px] w-full items-start gap-3 rounded-xl border border-slate-700 bg-slate-800/90 p-4 text-left transition duration-200 hover:-translate-y-1 hover:border-blue-500/60 hover:bg-slate-800"
-    >
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-500/10 text-lg font-bold text-blue-400">
-        {module.id}
-      </span>
-
-      <span className="min-w-0">
-        <span className="block text-sm font-semibold text-slate-100 group-hover:text-blue-400">
-          {module.title}
-        </span>
-
-        <span className="mt-2 block text-xs leading-relaxed text-slate-400">
-          {module.description}
-        </span>
-      </span>
-    </button>
-  );
+function CpuScheduling() {
+ const [algo,setAlgo]=useState("FCFS"), [quantum,setQuantum]=useState("2"), [rows,setRows]=useState([{id:1,arrival:0,burst:5,priority:2},{id:2,arrival:1,burst:3,priority:1},{id:3,arrival:2,burst:4,priority:3}]), [result,setResult]=useState(null);
+ function run(){let jobs=rows.map((p,i)=>({...p,remaining:Number(p.burst),arrival:Number(p.arrival),burst:Number(p.burst),priority:Number(p.priority),order:i}));if(jobs.some(p=>p.burst<=0||p.arrival<0))return;
+ let time=0, done=[], gantt=[];
+ const add=(p,start,end)=>{if(end>start){let last=gantt[gantt.length-1];if(last&&last.id===p.id)last.end=end;else gantt.push({id:p.id,start,end});}};
+ if(algo==="FCFS"||algo==="SJF"||algo==="Priority"){while(jobs.length){let ready=jobs.filter(p=>p.arrival<=time);if(!ready.length){time=Math.min(...jobs.map(p=>p.arrival));ready=jobs.filter(p=>p.arrival<=time)}ready.sort((a,b)=>algo==="FCFS"?a.arrival-b.arrival||a.order-b.order:algo==="SJF"?a.burst-b.burst||a.arrival-b.arrival:a.priority-b.priority||a.arrival-b.arrival);let p=ready[0],start=time;time+=p.burst;p.completion=time;p.turnaround=time-p.arrival;p.waiting=p.turnaround-p.burst;add(p,start,time);done.push(p);jobs=jobs.filter(x=>x!==p);}}
+ else {let q=Math.max(1,Number(quantum)||1), queue=[], pending=[...jobs].sort((a,b)=>a.arrival-b.arrival||a.order-b.order);while(pending.length||queue.length){if(!queue.length&&pending.length&&time<pending[0].arrival)time=pending[0].arrival;while(pending.length&&pending[0].arrival<=time)queue.push(pending.shift());let p=queue.shift(),start=time,run=Math.min(q,p.remaining);time+=run;p.remaining-=run;add(p,start,time);while(pending.length&&pending[0].arrival<=time)queue.push(pending.shift());if(p.remaining>0)queue.push(p);else{p.completion=time;p.turnaround=time-p.arrival;p.waiting=p.turnaround-p.burst;done.push(p)}}}
+ done.sort((a,b)=>a.id-b.id);setResult({done,gantt,avgWait:done.reduce((s,p)=>s+p.waiting,0)/done.length,avgTat:done.reduce((s,p)=>s+p.turnaround,0)/done.length});}
+ return <div className="space-y-5"><Panel title="Scheduling Configuration"><div className="grid gap-3 sm:grid-cols-3"><Select label="Algorithm" value={algo} onChange={v=>{setAlgo(v);setResult(null)}} options={["FCFS","SJF","Priority","Round Robin"].map(x=>({value:x,label:x}))}/>{algo==="Round Robin"&&<Field label="Time quantum" type="number" min="1" value={quantum} onChange={e=>setQuantum(e.target.value)}/>}<div className="flex items-end"><Btn onClick={run}>Run Scheduling</Btn></div></div><p className="mt-3 text-xs text-slate-400">Lower priority number means higher priority. SJF and Priority are non-preemptive. MLFQ is not included.</p></Panel><Panel title="Process Input"><div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="text-left text-xs text-slate-400"><th className="p-2">Process</th><th className="p-2">Arrival</th><th className="p-2">Burst</th><th className="p-2">Priority</th><th/></tr></thead><tbody>{rows.map((p,i)=><tr key={p.id} className="border-t border-slate-700"><td className="p-2">P{p.id}</td>{["arrival","burst","priority"].map(k=><td className="p-2" key={k}><input type="number" min={k==="priority"?1:0} value={p[k]} onChange={e=>setRows(rows.map(x=>x.id===p.id?{...x,[k]:e.target.value}:x))} className="w-20 rounded bg-slate-900 p-2"/></td>)}<td><button onClick={()=>setRows(rows.filter(x=>x.id!==p.id))} className="text-red-400">Remove</button></td></tr>)}</tbody></table></div><button className="mt-3 rounded bg-slate-700 px-3 py-2 text-xs" onClick={()=>setRows([...rows,{id:Math.max(0,...rows.map(x=>x.id))+1,arrival:0,burst:3,priority:2}])}>+ Add Process</button></Panel>{result&&<><Panel title="Execution Timeline"><div className="flex min-h-16 flex-wrap items-stretch gap-1">{result.gantt.map((g,i)=><div key={i} className="flex min-w-14 flex-1 flex-col items-center justify-center rounded bg-blue-600/80 p-2 text-xs"><b>P{g.id}</b><span>{g.start}–{g.end}</span></div>)}</div></Panel><Panel title="Scheduling Results"><div className="mb-3 grid gap-3 sm:grid-cols-2"><Stat label="Average waiting time" value={result.avgWait.toFixed(2)}/><Stat label="Average turnaround time" value={result.avgTat.toFixed(2)}/></div><div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="text-left text-slate-400"><th className="p-2">Process</th><th className="p-2">Completion</th><th className="p-2">Turnaround</th><th className="p-2">Waiting</th></tr></thead><tbody>{result.done.map(p=><tr className="border-t border-slate-700" key={p.id}><td className="p-2">P{p.id}</td><td className="p-2">{p.completion}</td><td className="p-2">{p.turnaround}</td><td className="p-2">{p.waiting}</td></tr>)}</tbody></table></div></Panel></>}</div>;
 }
 
-function SubmoduleCard({ submodule, onClick }) {
-  return (
-    <button
-      type="button"
-      onClick={() => onClick(submodule)}
-      className="group flex w-full items-center gap-4 rounded-xl border border-slate-700 bg-slate-800 p-5 text-left transition duration-200 hover:-translate-y-1 hover:border-blue-500/60 hover:bg-slate-800/80"
-    >
-      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-blue-500/10 text-2xl">
-        {submodule.icon}
-      </span>
-
-      <span className="min-w-0 flex-1">
-        <span className="block text-sm font-semibold text-slate-100 group-hover:text-blue-400">
-          {submodule.title}
-        </span>
-
-        <span className="mt-1 block text-xs leading-relaxed text-slate-400">
-          {submodule.description}
-        </span>
-      </span>
-
-      <span className="text-xl text-slate-500 transition group-hover:translate-x-1 group-hover:text-blue-400">
-        →
-      </span>
-    </button>
-  );
+function DeadlockAnalyzer(){
+ const [alloc,setAlloc]=useState([[0,1,0],[2,0,0],[3,0,2],[2,1,1],[0,0,2]]),[max,setMax]=useState([[7,5,3],[3,2,2],[9,0,2],[2,2,2],[4,3,3]]),[available,setAvailable]=useState([3,3,2]),[out,setOut]=useState(null);
+ function run(){let need=max.map((r,i)=>r.map((v,j)=>v-alloc[i][j])),work=[...available],finish=alloc.map(()=>false),seq=[];let progress=true;while(progress){progress=false;for(let i=0;i<alloc.length;i++){if(!finish[i]&&need[i].every((v,j)=>v<=work[j])){work=work.map((v,j)=>v+alloc[i][j]);finish[i]=true;seq.push(i);progress=true;}}}setOut({need,seq,safe:finish.every(Boolean)});}
+ function edit(setter,data,i,j,val){setter(data.map((r,ri)=>ri===i?r.map((v,c)=>c===j?Math.max(0,Number(val)||0):v):r))}
+ return <div className="space-y-5"><Panel title="Banker's Algorithm"><p className="mb-4 text-xs text-slate-400">Edit Allocation, Maximum and Available resource values, then check whether the system is in a safe state. Sample has 5 processes and 3 resource types.</p><div className="grid gap-4 lg:grid-cols-2">{[["Allocation",alloc,setAlloc],["Maximum",max,setMax]].map(([title,data,setter])=><div key={title}><h4 className="mb-2 text-sm font-semibold">{title}</h4><div className="space-y-2">{data.map((r,i)=><div key={i} className="flex items-center gap-2 text-xs"><span className="w-8">P{i}</span>{r.map((v,j)=><input key={j} type="number" min="0" value={v} onChange={e=>edit(setter,data,i,j,e.target.value)} className="w-14 rounded bg-slate-900 p-2"/>)}</div>)}</div></div>)}</div><div className="mt-4"><h4 className="mb-2 text-sm font-semibold">Available Resources</h4><div className="flex gap-2">{available.map((v,i)=><input key={i} aria-label={`Available R${i}`} type="number" min="0" value={v} onChange={e=>setAvailable(available.map((x,j)=>j===i?Math.max(0,Number(e.target.value)||0):x))} className="w-16 rounded bg-slate-900 p-2"/>)}</div></div><button onClick={run} className="mt-4 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold">Check Safe State</button></Panel>{out&&<Panel title="Analysis Result"><p className={`text-lg font-bold ${out.safe?"text-green-400":"text-red-400"}`}>{out.safe?"SAFE STATE":"UNSAFE STATE"}</p><p className="mt-2 text-sm">Safe sequence: {out.safe?out.seq.map(i=>`P${i}`).join(" → "):"No complete safe sequence exists."}</p><h4 className="mt-4 text-sm font-semibold">Need Matrix (Maximum − Allocation)</h4>{out.need.map((r,i)=><p key={i} className="mt-1 text-sm text-slate-300">P{i}: [{r.join(", ")}]</p>)}</Panel>}</div>;
 }
 
-function ModuleDetails({ module, onBack }) {
-  return (
-    <section className="mt-7 rounded-xl border border-slate-700 bg-slate-800/70 p-6">
-
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <p className="text-xs text-slate-400">
-            Selected learning module
-          </p>
-          <h2 className="mt-1 text-xl font-semibold text-slate-100">
-            {module.title}
-          </h2>
-        </div>
-
-        <button
-          onClick={onBack}
-          className="rounded-md border border-slate-600 px-3 py-2 text-xs text-slate-300 hover:bg-slate-700"
-        >
-          Back to modules
-        </button>
-      </div>
-
-      <p className="mt-5 text-sm text-slate-400">
-        {module.description}
-      </p>
-
-      <h3 className="mt-6 text-xs font-semibold uppercase tracking-wider text-slate-300">
-        In this module
-      </h3>
-
-      <ul className="mt-4 space-y-3">
-        {module.details.map((detail) => (
-          <li key={detail} className="flex gap-2 text-sm text-slate-300">
-            <span className="text-blue-400">•</span>
-            {detail}
-          </li>
-        ))}
-      </ul>
-
-      <div className="mt-6 rounded-lg border border-blue-500/20 bg-blue-500/5 p-4 text-xs text-slate-400">
-        This learning module is ready for its simulator implementation.
-      </div>
-
-    </section>
-  );
+function MemoryManagement(){
+ const [holes,setHoles]=useState([100,500,200,300,600]),[sizes,setSizes]=useState([212,417,112,426]),[method,setMethod]=useState("First Fit"),[alloc,setAlloc]=useState(null);
+ function run(){let free=[...holes],res=sizes.map((s,i)=>{let indexes=free.map((v,j)=>({v,j})).filter(x=>x.v>=s);if(!indexes.length)return {id:i+1,size:s,block:-1};let chosen=method==="First Fit"?indexes[0]:method==="Best Fit"?indexes.reduce((a,b)=>a.v<b.v?a:b):indexes.reduce((a,b)=>a.v>b.v?a:b);free[chosen.j]-=s;return {id:i+1,size:s,block:chosen.j+1}});setAlloc({res,free});}
+ return <div className="space-y-5"><Panel title="Memory Allocation"><div className="grid gap-3 sm:grid-cols-2"><Select label="Allocation strategy" value={method} onChange={setMethod} options={["First Fit","Best Fit","Worst Fit"].map(x=>({value:x,label:x}))}/><div className="flex items-end"><Btn onClick={run}>Allocate Processes</Btn></div></div><p className="mt-4 text-xs text-slate-400">Enter memory block sizes and process sizes in KB, separated by commas.</p><Field label="Memory blocks (KB)" value={holes.join(",")} onChange={e=>setHoles(e.target.value.split(",").map(x=>Math.max(0,Number(x.trim())||0)))}/><div className="mt-3"><Field label="Process sizes (KB)" value={sizes.join(",")} onChange={e=>setSizes(e.target.value.split(",").map(x=>Math.max(0,Number(x.trim())||0)))}/></div></Panel>{alloc&&<Panel title="Allocation Map"><div className="space-y-3">{alloc.res.map(p=><div key={p.id} className="rounded-lg bg-slate-900 p-3 text-sm"><span className="font-semibold">Process P{p.id} ({p.size} KB)</span><span className={p.block<0?"ml-3 text-red-400":"ml-3 text-green-400"}>{p.block<0?"Not Allocated":`Allocated to Block ${p.block}`}</span></div>)}</div><h4 className="mt-4 text-sm font-semibold">Remaining block sizes</h4><div className="mt-2 flex flex-wrap gap-2">{alloc.free.map((v,i)=><span key={i} className="rounded bg-slate-700 px-3 py-2 text-xs">B{i+1}: {v} KB</span>)}</div><p className="mt-4 text-xs text-slate-400">External fragmentation: {alloc.free.reduce((a,b)=>a+b,0)} KB total free space across {alloc.free.filter(x=>x>0).length} free blocks.</p></Panel>}</div>;
 }
 
-function SynchronizationMenu({ onSelect, onBack }) {
-  return (
-    <section className="mt-7">
-
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="text-xs text-blue-400">
-            MODULE 03 / SUBMODULES
-          </p>
-
-          <h2 className="mt-2 text-xl font-bold text-slate-100">
-            Synchronization Playground
-          </h2>
-
-          <p className="mt-2 text-sm text-slate-400">
-            Select a synchronization problem to start its simulator.
-          </p>
-        </div>
-
-        <button
-          onClick={onBack}
-          className="rounded-md border border-slate-600 px-3 py-2 text-xs text-slate-300 hover:bg-slate-700"
-        >
-          ← Back to modules
-        </button>
-      </div>
-
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {synchronizationModules.map((submodule) => (
-          <SubmoduleCard
-            key={submodule.id}
-            submodule={submodule}
-            onClick={onSelect}
-          />
-        ))}
-      </div>
-
-    </section>
-  );
+function VirtualMemory(){
+ const [pages,setPages]=useState("7,0,1,2,0,3,0,4,2,3,0,3,2"),[frames,setFrames]=useState(3),[algo,setAlgo]=useState("FIFO"),[result,setResult]=useState(null);
+ function run(){let refs=pages.split(",").map(x=>x.trim()).filter(Boolean).map(Number);if(!refs.length||refs.some(x=>!Number.isInteger(x)||x<0))return;let mem=[],last={},age={},rows=[],faults=0,clock=0;refs.forEach((p,i)=>{let hit=mem.includes(p),victim=null;if(!hit){faults++;if(mem.length<frames)mem.push(p);else{if(algo==="FIFO")victim=mem.shift();else if(algo==="LRU"){victim=mem.reduce((a,b)=>last[a]<last[b]?a:b);mem.splice(mem.indexOf(victim),1)}else{if(algo==="Optimal"){const nextUse=x=>{const at=refs.indexOf(x,i+1);return at<0?Infinity:at};victim=mem.reduce((a,b)=>nextUse(a)>nextUse(b)?a:b)}else{victim=mem.reduce((a,b)=>last[a]<last[b]?a:b)}mem.splice(mem.indexOf(victim),1)}mem.push(p)}}last[p]=i;age[p]=++clock;rows.push({step:i+1,page:p,frames:[...mem],status:hit?"Hit":"Fault",victim});});setResult({rows,faults,hits:refs.length-faults,rate:(faults/refs.length*100).toFixed(1)});}
+ return <div className="space-y-5"><Panel title="Page Replacement Simulator"><div className="grid gap-3 sm:grid-cols-3"><Select label="Replacement algorithm" value={algo} onChange={setAlgo} options={["FIFO","LRU","Optimal"].map(x=>({value:x,label:x}))}/><Field label="Number of frames" type="number" min="1" max="10" value={frames} onChange={e=>setFrames(Math.max(1,Math.min(10,Number(e.target.value)||1)))}/><div className="flex items-end"><Btn onClick={run}>Simulate</Btn></div></div><div className="mt-3"><Field label="Page reference string" value={pages} onChange={e=>setPages(e.target.value)} /></div><p className="mt-2 text-xs text-slate-400">Clock replacement is intentionally not included.</p></Panel>{result&&<Panel title="Simulation Results"><div className="mb-4 grid gap-3 sm:grid-cols-3"><Stat label="Page faults" value={result.faults}/><Stat label="Page hits" value={result.hits}/><Stat label="Fault rate" value={`${result.rate}%`}/></div><div className="overflow-x-auto"><table className="w-full text-center text-xs"><thead><tr className="text-slate-400"><th className="p-2">Step</th><th>Page</th>{Array.from({length:frames},(_,i)=><th key={i}>Frame {i+1}</th>)}<th>Status</th></tr></thead><tbody>{result.rows.map(r=><tr key={r.step} className="border-t border-slate-700"><td className="p-2">{r.step}</td><td>{r.page}</td>{Array.from({length:frames},(_,i)=><td key={i} className="p-2">{r.frames[i]??"—"}</td>)}<td className={r.status==="Fault"?"text-red-400":"text-green-400"}>{r.status}</td></tr>)}</tbody></table></div></Panel>}</div>;
 }
 
-function SynchronizationSimulator({ submodule, onBack }) {
-  return (
-    <section className="mt-7">
-
-      <div className="mb-6 rounded-xl border border-slate-700 bg-slate-800/70 p-5">
-
-        <div className="flex flex-wrap items-center justify-between gap-3">
-
-          <div className="flex items-center gap-3">
-            <span className="flex h-11 w-11 items-center justify-center rounded-lg bg-blue-500/10 text-2xl">
-              {submodule.icon}
-            </span>
-
-            <div>
-              <p className="text-xs text-blue-400">
-                SYNCHRONIZATION / SIMULATOR
-              </p>
-
-              <h2 className="mt-1 text-lg font-semibold text-slate-100">
-                {submodule.title}
-              </h2>
-            </div>
-          </div>
-
-          <button
-            onClick={onBack}
-            className="rounded-md border border-slate-600 px-3 py-2 text-xs text-slate-300 hover:bg-slate-700"
-          >
-            ← Back to problems
-          </button>
-
-        </div>
-
-        <p className="mt-4 text-xs text-slate-400">
-          {submodule.description}
-        </p>
-
-      </div>
-
-      {submodule.component === "producer" && (
-        <ProducerConsumer />
-      )}
-
-      {submodule.component === "readers" && (
-        <ReadersWriters />
-      )}
-
-      {submodule.component === "dining" && (
-        <div className="rounded-xl border border-slate-700 bg-slate-800 p-6">
-          <h3 className="text-lg font-semibold text-slate-100">
-            Dining Philosophers Simulator
-          </h3>
-          <p className="mt-3 text-sm text-slate-400">
-            The Flask backend is implemented and tested. The interactive frontend for this problem is the next step.
-          </p>
-        </div>
-      )}
-
-      {submodule.component === "barber" && (
-        <div className="rounded-xl border border-slate-700 bg-slate-800 p-6">
-          <h3 className="text-lg font-semibold text-slate-100">
-            Sleeping Barber Simulator
-          </h3>
-          <p className="mt-3 text-sm text-slate-400">
-            The Flask backend is implemented and tested. The interactive frontend for this problem is the next step.
-          </p>
-        </div>
-      )}
-
-    </section>
-  );
+function DiningBarber({type}){
+ const [status,setStatus]=useState(null),[error,setError]=useState("");
+ const path=type==="dining"?"/dining-philosophers":"/sleeping-barber";
+ async function refresh(){try{let r=await fetch(API+path+"/status");if(!r.ok)throw Error();setStatus(await r.json());setError("")}catch{setError("Cannot connect to Flask backend. Start python app.py.")}}
+ useEffect(()=>{refresh();let t=setInterval(refresh,700);return()=>clearInterval(t)},[type]);
+ async function action(route,body){try{let r=await fetch(API+path+route,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body||{})});let d=await r.json();if(!r.ok)throw Error(d.error);await refresh()}catch(e){setError(e.message)}}
+ return <div className="space-y-5"><Panel title={type==="dining"?"Philosopher Table":"Barber Shop"}><div className="mb-4 grid gap-3 sm:grid-cols-3">{type==="dining"?<><Stat label="Philosophers" value={status?.total_philosophers??5}/><Stat label="Thinking / Hungry / Eating" value={status?.states?Object.values(status.states).join(" / "):"—"}/></>:<><Stat label="Barber" value={status?.barber_status||"—"}/><Stat label="Waiting customers" value={status?.waiting_customers?.length??0}/><Stat label="Waiting chairs" value={status?.waiting_chairs??3}/></>}</div>{type==="dining"?<div className="grid grid-cols-2 gap-2 sm:grid-cols-5">{Array.from({length:status?.total_philosophers||5},(_,i)=><div key={i} className="rounded-lg bg-slate-900 p-4 text-center"><div className="text-2xl">🍽️</div><b className="text-sm">P{i+1}</b><p className="mt-1 text-xs text-blue-300">{status?.states?.[i]||"Thinking"}</p><button onClick={()=>action("/dine",{philosopher_id:i})} className="mt-3 rounded bg-blue-700 px-2 py-1 text-xs">Start dining</button></div>)}</div>:<><p className="mb-3 text-sm text-slate-300">Current customer: {status?.current_customer??"None"}</p><button onClick={()=>action("/customer")} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold">Add Customer</button><p className="mt-3 text-xs text-slate-400">Waiting queue: {(status?.waiting_customers||[]).join(", ")||"Empty"}</p></>}</Panel><Panel title="Activity Log"><div className="max-h-64 space-y-2 overflow-auto">{(status?.log||[]).slice().reverse().map((l,i)=><p key={i} className="rounded bg-slate-900 p-2 text-xs text-slate-300">{typeof l==="string"?l:(l.message||JSON.stringify(l))}</p>)}</div><ErrorLine>{error}</ErrorLine></Panel></div>;
 }
 
-export default function App() {
-  const [activeModule, setActiveModule] = useState(null);
-  const [selectedSubmodule, setSelectedSubmodule] = useState(null);
+function SyncMenu({onSelect}){return <div className="grid gap-3 sm:grid-cols-2">{syncItems.map(s=><button key={s.id} onClick={()=>onSelect(s)} className="rounded-xl border border-slate-700 bg-slate-800 p-5 text-left hover:border-blue-500"><span className="text-2xl">{s.icon}</span><h3 className="mt-2 font-semibold">{s.title}</h3><p className="mt-1 text-xs text-slate-400">{s.description}</p></button>)}</div>}
 
-  const handleSelectModule = (module) => {
-    setActiveModule(module);
-    setSelectedSubmodule(null);
-  };
-
-  const handleBackToModules = () => {
-    setActiveModule(null);
-    setSelectedSubmodule(null);
-  };
-
-  const handleBackToSubmodules = () => {
-    setSelectedSubmodule(null);
-  };
-
-  return (
-    <div className="min-h-screen bg-[#0d1728] font-sans text-slate-100 md:flex">
-
-      <Sidebar
-        activeModule={activeModule}
-        onSelect={handleSelectModule}
-      />
-
-      <main className="min-w-0 flex-1 px-5 py-7 sm:px-8 md:px-10 md:py-8">
-
-        <div className="mx-auto max-w-[1050px]">
-
-          <header>
-            <p className="text-xs font-medium uppercase tracking-wider text-blue-400">
-              Interactive Learning Lab
-            </p>
-
-            <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-100 sm:text-3xl">
-              {selectedSubmodule
-                ? selectedSubmodule.title
-                : activeModule
-                  ? activeModule.title
-                  : "Operating System Simulator"}
-            </h1>
-
-            <p className="mt-2 text-sm leading-relaxed text-slate-400">
-              {selectedSubmodule
-                ? selectedSubmodule.description
-                : activeModule
-                  ? activeModule.description
-                  : "An interactive, visual laboratory for learning operating system concepts. Choose a module to begin."}
-            </p>
-          </header>
-
-          {!activeModule && (
-            <section className="mt-8">
-              <div className="mb-5">
-                <h2 className="text-sm font-semibold text-slate-200">
-                  Learning Modules
-                </h2>
-                <p className="mt-1 text-xs text-slate-500">
-                  Choose a topic to explore.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {modules.map((module) => (
-                  <ModuleCard
-                    key={module.id}
-                    module={module}
-                    onClick={handleSelectModule}
-                  />
-                ))}
-              </div>
-            </section>
-          )}
-
-          {activeModule?.id === 3 && !selectedSubmodule && (
-            <SynchronizationMenu
-              onSelect={setSelectedSubmodule}
-              onBack={handleBackToModules}
-            />
-          )}
-
-          {activeModule?.id === 3 && selectedSubmodule && (
-            <SynchronizationSimulator
-              submodule={selectedSubmodule}
-              onBack={handleBackToSubmodules}
-            />
-          )}
-
-          {activeModule && activeModule.id !== 3 && (
-            <ModuleDetails
-              module={activeModule}
-              onBack={handleBackToModules}
-            />
-          )}
-
-        </div>
-      </main>
-    </div>
-  );
+export default function App(){
+ const [active,setActive]=useState(null),[sync,setSync]=useState(null);
+ const home=()=>{setActive(null);setSync(null);};
+ const select=(m)=>{setActive(m);setSync(null);};
+ return <div className="min-h-screen bg-[#0d1728] text-slate-100 md:flex">
+ <aside className="w-full shrink-0 border-b border-slate-700 bg-slate-800 md:min-h-screen md:w-56 md:border-b-0 md:border-r"><button onClick={home} className="w-full border-b border-slate-700 px-4 py-5 text-left hover:bg-slate-700"><h1 className="text-sm font-bold text-blue-400">Operating System Simulator</h1><p className="mt-1 text-[10px] text-slate-400">Click here anytime to return to Home</p></button><nav className="flex gap-1 overflow-x-auto p-2 md:flex-col">{modules.map(m=><button key={m.id} onClick={()=>select(m)} className={`flex min-w-max items-center gap-2 rounded-lg px-3 py-3 text-left text-xs ${active?.id===m.id?"bg-blue-600 text-white":"text-slate-300 hover:bg-slate-700"}`}><span>{m.icon}</span><span>{m.shortTitle}</span></button>)}</nav></aside>
+ <main className="min-w-0 flex-1 px-4 py-7 sm:px-8"><div className="mx-auto max-w-6xl"><header className="mb-7"><p className="text-xs uppercase tracking-widest text-blue-400">Interactive Learning Lab</p><h1 className="mt-2 text-2xl font-bold sm:text-3xl">{sync?sync.title:active?active.title:"Operating System Simulator"}</h1><p className="mt-2 max-w-3xl text-sm text-slate-400">{sync?sync.description:active?active.description:"An interactive visual laboratory for learning operating system concepts. Choose a module to begin."}</p></header>
+ {!active&&<><h2 className="mb-3 text-sm font-semibold">Learning Modules</h2><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{modules.map(m=><button key={m.id} onClick={()=>select(m)} className="group rounded-xl border border-slate-700 bg-slate-800 p-5 text-left hover:-translate-y-0.5 hover:border-blue-500"><span className="text-2xl">{m.icon}</span><h3 className="mt-3 text-sm font-semibold group-hover:text-blue-300">{m.title}</h3><p className="mt-2 text-xs leading-relaxed text-slate-400">{m.description}</p></button>)}</div></>}
+ {active&&<div className="mb-5 flex flex-wrap items-center justify-between gap-3"><span className="text-xs text-slate-500">MODULE {String(active.id).padStart(2,"0")}</span><button onClick={()=>sync?setSync(null):home()} className="rounded-lg border border-slate-600 px-3 py-2 text-xs hover:bg-slate-700">← {sync?"Back to problems":"Back to Home"}</button></div>}
+ {active?.id===1&&<ProcessSimulator/>}
+ {active?.id===2&&<CpuScheduling/>}
+ {active?.id===3&&!sync&&<SyncMenu onSelect={setSync}/>}
+ {active?.id===3&&sync?.id==="producer"&&<ProducerConsumer/>}
+ {active?.id===3&&sync?.id==="readers"&&<ReadersWriters/>}
+ {active?.id===3&&sync?.id==="dining"&&<DiningBarber type="dining"/>}
+ {active?.id===3&&sync?.id==="barber"&&<DiningBarber type="barber"/>}
+ {active?.id===4&&<DeadlockAnalyzer/>}
+ {active?.id===5&&<MemoryManagement/>}
+ {active?.id===6&&<VirtualMemory/>}
+ {active?.id===7&&<Panel title="Mini File System"><p className="text-sm text-slate-300">The Mini File System is intentionally left out of this update, as requested. Existing backend files have been preserved.</p></Panel>}
+ </div></main></div>;
 }
