@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import ProducerConsumer from "./components/ProducerConsumer";
 import ReadersWriters from "./components/ReadersWriters";
+import MiniFileSystem from "./components/MiniFileSystem";
 
 const API = "http://127.0.0.1:5000/api";
 const modules = [
@@ -10,7 +11,7 @@ const modules = [
   { id: 4, title: "Deadlock Analyzer", shortTitle: "Deadlock Analyzer", icon: "💀", description: "Use the Banker's algorithm to detect safe and unsafe states." },
   { id: 5, title: "Memory Management", shortTitle: "Memory Mgmt", icon: "🧠", description: "Allocate memory using First Fit, Best Fit and Worst Fit." },
   { id: 6, title: "Virtual Memory", shortTitle: "Virtual Memory", icon: "📄", description: "Explore page tables and FIFO, LRU and Optimal page replacement." },
-  { id: 7, title: "Mini File System", shortTitle: "File System", icon: "📁", description: "FAT virtual disk and file operations are not included in this build." }
+  { id: 7, title: "Mini File System", shortTitle: "File System", icon: "📁", description: "Manage files and directories on a FAT-based virtual disk using the explorer, editor and shell." }
 ];
 const syncItems = [
   { id: "producer", title: "Producer–Consumer", icon: "📦", description: "Shared buffer, semaphores and mutex." },
@@ -96,6 +97,6 @@ export default function App(){
  {active?.id===4&&<DeadlockAnalyzer/>}
  {active?.id===5&&<MemoryManagement/>}
  {active?.id===6&&<VirtualMemory/>}
- {active?.id===7&&<Panel title="Mini File System"><p className="text-sm text-slate-300">The Mini File System is intentionally left out of this update, as requested. Existing backend files have been preserved.</p></Panel>}
+ {active?.id===7&&<MiniFileSystem/>}
  </div></main></div>;
 }
