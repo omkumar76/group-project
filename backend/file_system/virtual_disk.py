@@ -1,200 +1,101 @@
-
 class VirtualDisk:
-    def __init__(self, total_blocks=100):
-        self.total_blocks = total_blocks
-        self.blocks = [None] * total_blocks
-        self.fat = [-1] * total_blocks
-        self.directory = {}
-        self.directories = {
-    "root": {
-        "parent": None,
-        "children": [],
-        "files": []
-    }
-}
-        
-        self.read_count = 0
-        self.write_count = 0
-        self.delete_count = 0
-
-    def create_directory(self, dirname, parent="root"):
-        if parent not in self.directories:
-            return False
-        if dirname in self.directories:
-           return False
-        path = f"{parent}/{dirname}"
-        self.directories[path] = {
-        "parent": parent,
-        "children": [],
-        "files": []
-    }
-        self.directories[parent]["children"].append(path)
-
+    """In-memory FAT-style disk. Paths are stored as root/folder/file."""
+    END=-2; FREE=-1; BLOCK_SIZE=100
+    def __init__(self,total_blocks=100):
+        self.total_blocks=total_blocks; self.blocks=[None]*total_blocks; self.fat=[self.FREE]*total_blocks
+        self.directory={}; self.directories={'root':{'parent':None,'children':[],'files':[]}}
+        self.read_count=self.write_count=self.delete_count=0
+    def _dir(self,path):
+        path=(path or 'root').strip('/')
+        if path in ('','.') : path='root'
+        if path.startswith('root/'): return path
+        return 'root' if path=='root' else 'root/'+path
+    def _file(self,name,parent='root'):
+        name=name.strip().strip('/')
+        if '/' in name and (name=='root' or name.startswith('root/')): return name
+        parent=self._dir(parent)
+        return name if parent=='root' else parent+'/'+name
+    def _parent_and_name(self,path):
+        if '/' not in path: return 'root',path
+        parent,name=path.rsplit('/',1); return (parent or 'root'),name
+    def create_directory(self,dirname,parent='root'):
+        parent=self._dir(parent); dirname=dirname.strip().strip('/')
+        if parent not in self.directories or not dirname or '/' in dirname: return False
+        path=f'{parent}/{dirname}'
+        if path in self.directories or path in self.directory: return False
+        self.directories[path]={'parent':parent,'children':[],'files':[]}; self.directories[parent]['children'].append(path); return True
+    def list_directories(self): return sorted(self.directories)
+    def list_files(self): return sorted(self.directory)
+    def get_directory_tree(self,path='root'):
+        path=self._dir(path)
+        if path not in self.directories: return None
+        d=self.directories[path]
+        return {'name':path.split('/')[-1],'path':path,'files':list(d['files']),'children':[self.get_directory_tree(x) for x in d['children']]}
+    def allocate_blocks(self,data):
+        data=str(data); count=max(1,(len(data)+self.BLOCK_SIZE-1)//self.BLOCK_SIZE)
+        free=[i for i,v in enumerate(self.fat) if v==self.FREE]
+        if len(free)<count: return None
+        selected=free[:count]
+        for n,b in enumerate(selected):
+            self.blocks[b]=data[n*self.BLOCK_SIZE:(n+1)*self.BLOCK_SIZE]
+            self.fat[b]=selected[n+1] if n+1<len(selected) else self.END; self.write_count+=1
+        return selected
+    def create_file(self,filename,data,parent='root'):
+        parent=self._dir(parent); path=self._file(filename,parent)
+        if parent not in self.directories or not path or path in self.directory: return False
+        _,name=self._parent_and_name(path)
+        if name in self.directories[parent]['files']: return False
+        blocks=self.allocate_blocks(data)
+        if blocks is None: return False
+        self.directory[path]=blocks[0]; self.directories[parent]['files'].append(name); return True
+    def read_file(self,start_block):
+        if not isinstance(start_block,int) or not 0<=start_block<self.total_blocks or self.fat[start_block]==self.FREE: return None
+        chunks=[]; current=start_block; visited=set()
+        while current!=self.END:
+            if current in visited or not 0<=current<self.total_blocks: return None
+            visited.add(current); chunks.append(self.blocks[current] or ''); self.read_count+=1; current=self.fat[current]
+        return ''.join(chunks)
+    def open_file(self,filename,parent='root'):
+        path=self._file(filename,parent)
+        if path not in self.directory and filename in self.directory: path=filename
+        return self.read_file(self.directory[path]) if path in self.directory else None
+    def delete_file(self,start_block):
+        if not isinstance(start_block,int) or not 0<=start_block<self.total_blocks or self.fat[start_block]==self.FREE: return False
+        current=start_block; visited=set()
+        while current!=self.END:
+            if current in visited or not 0<=current<self.total_blocks: return False
+            visited.add(current); nxt=self.fat[current]; self.blocks[current]=None; self.fat[current]=self.FREE; self.delete_count+=1; current=nxt
         return True
-
-    def list_directories(self):
-        return sorted(self.directories.keys())
-
-    def get_directory_tree(self, path="root"):
-        if path not in self.directories:
-            return None
-
-        directory = self.directories[path]
-
-        tree = {
-            "name": path.split("/")[-1],
-            "files": directory["files"],
-            "children": []
-        }
-
-        for child in directory["children"]:
-            tree["children"].append(
-                self.get_directory_tree(child)
-            )
-
-        return tree
-
-    def allocate_blocks(self, data):
-        required_blocks = max(1, (len(data) + 99) // 100)
-
-        free_blocks = [
-            i for i in range(self.total_blocks)
-            if self.fat[i] == -1
-        ]
-
-        if len(free_blocks) < required_blocks:
-            return None
-
-        allocated = free_blocks[:required_blocks]
-
-        for i, block in enumerate(allocated):
-            start = i * 100
-            self.blocks[block] = data[start:start + 100]
-            self.write_count += 1
-
-            if i < len(allocated) - 1:
-                self.fat[block] = allocated[i + 1]
-            else:
-                self.fat[block] = -2
-
-        return allocated
-
-    def create_file(self, filename, data, parent="root"):
-        if parent not in self.directories:
-            return False
-        if filename in self.directories[parent]["files"]:
-            return False
-        file_key = filename if parent == "root" else f"{parent}/{filename}"
-        if file_key in self.directory:
-            return False
-        allocated = self.allocate_blocks(data)
-        if allocated is None:
-            return False
-        self.directory[file_key] = allocated[0]
-        self.directories[parent]["files"].append(filename)
+    def remove_file(self,filename,parent='root'):
+        path=self._file(filename,parent)
+        if path not in self.directory and filename in self.directory: path=filename
+        if path not in self.directory: return False
+        start=self.directory[path]
+        if not self.delete_file(start): return False
+        del self.directory[path]; folder,name=self._parent_and_name(path)
+        if folder in self.directories and name in self.directories[folder]['files']: self.directories[folder]['files'].remove(name)
         return True
-
-    def open_file(self, filename):
-        if filename not in self.directory:
-            return None
-
-        start_block = self.directory[filename]
-
-        return self.read_file(start_block)
-    
-    def remove_file(self, filename):
-        if filename not in self.directory:
-            return False
-
-        start_block = self.directory[filename]
-
-        if self.delete_file(start_block):
-            del self.directory[filename]
-            if "/" in filename:
-                parent, actual_filename = filename.rsplit("/", 1)
-            else:
-                parent = "root"
-                actual_filename = filename
-
-        if parent in self.directories:
-            if actual_filename in self.directories[parent]["files"]:
-                self.directories[parent]["files"].remove(actual_filename)
-
-        return True
-
-        return False
-
-    def list_files(self):
-        return list(self.directory.keys())
-    
-
-    def get_file_info(self, filename):
-        if filename not in self.directory:
-            return None
-
-        start_block = self.directory[filename]
-        content = self.read_file(start_block)
-
-        block_count = 0
-        current = start_block
-
-        while current != -2:
-            block_count += 1
-            current = self.fat[current]
-        return {
-            "filename": filename,
-            "start_block": start_block,
-            "file_size": len(content),
-            "blocks_used": block_count
-        }
-
-    def read_file(self, start_block):
-        if start_block < 0 or start_block >= self.total_blocks:
-            return None
-
-        if self.fat[start_block] == -1:
-            return None
-
-        result = []
-        current = start_block
-
-        while current != -2:
-            result.append(self.blocks[current])
-            self.read_count += 1
-            current = self.fat[current]
-
-        return "".join(result)
-
-    def delete_file(self, start_block):
-        if start_block < 0 or start_block >= self.total_blocks:
-            return False
-
-        if self.fat[start_block] == -1:
-            return False
-
-        current = start_block
-
-        while current != -2:
-            next_block = self.fat[current]
-            self.blocks[current] = None
-            self.delete_count += 1
-            self.fat[current] = -1
-            current = next_block
-
-        return True
-
+    def update_file(self,filename,data,parent='root'):
+        path=self._file(filename,parent)
+        if path not in self.directory: return False
+        old=self.open_file(path)
+        if not self.remove_file(path): return False
+        folder,_=self._parent_and_name(path)
+        if self.create_file(path,data,folder): return True
+        self.create_file(path,old,folder); return False
+    def get_file_info(self,filename,parent='root'):
+        path=self._file(filename,parent)
+        if path not in self.directory and filename in self.directory: path=filename
+        if path not in self.directory: return None
+        content=self.open_file(path); blocks=0; cur=self.directory[path]; seen=set()
+        while cur!=self.END and cur not in seen and 0<=cur<self.total_blocks: seen.add(cur); blocks+=1; cur=self.fat[cur]
+        return {'filename':path,'start_block':self.directory[path],'file_size':len(content or ''),'blocks_used':blocks}
+    def remove_directory(self,path):
+        path=self._dir(path)
+        if path=='root' or path not in self.directories: return False
+        d=self.directories[path]
+        if d['children'] or d['files']: return False
+        parent=d['parent']; self.directories[parent]['children'].remove(path); del self.directories[path]; return True
     def get_status(self):
-        used = sum(1 for entry in self.fat if entry != -1)
-
-        return {
-            "total_blocks": self.total_blocks,
-            "used_blocks": used,
-            "free_blocks": self.total_blocks - used,
-            "fat": self.fat,
-            "blocks": self.blocks,
-            "read_operations": self.read_count,
-            "write_operations": self.write_count,
-            "delete_operations": self.delete_count
-
-        }
-
+        used=sum(x!=self.FREE for x in self.fat)
+        return {'total_blocks':self.total_blocks,'used_blocks':used,'free_blocks':self.total_blocks-used,'fat':list(self.fat),'blocks':list(self.blocks),'read_operations':self.read_count,'write_operations':self.write_count,'delete_operations':self.delete_count,'block_size':self.BLOCK_SIZE}

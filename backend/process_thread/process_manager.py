@@ -1,162 +1,59 @@
 from process_thread.pcb import PCB
 from process_thread.tcb import TCB
 
-
 class ProcessManager:
+    VALID_STATES = {'New', 'Ready', 'Running', 'Waiting', 'Terminated'}
 
     def __init__(self):
-
-        self.processes = {}
-        self.threads = {}
-
-        self.pid_counter = 1
-        self.tid_counter = 1
+        self.processes, self.threads = {}, {}
+        self.pid_counter = self.tid_counter = 1
         self.current_process = None
 
     def create_process(self, name, priority=1, memory=0):
-
-        pid = self.pid_counter
-        self.pid_counter += 1
-
-        process = PCB(pid, name, priority, memory)
-
-        self.processes[pid] = process
-
-        return process.get_details()
+        if not isinstance(priority, int) or priority < 1: raise ValueError('Priority must be a positive integer')
+        if not isinstance(memory, int) or memory < 0: raise ValueError('Memory must be a non-negative integer')
+        pid = self.pid_counter; self.pid_counter += 1
+        p = PCB(pid, name, priority, memory); self.processes[pid] = p
+        return p.get_details()
 
     def create_thread(self, pid, name, burst_time=0):
-
-        if pid not in self.processes:
-            return None
-
-        tid = self.tid_counter
-        self.tid_counter += 1
-
-        thread = TCB(tid, pid, name, burst_time)
-
-        self.threads[tid] = thread
-
+        if pid not in self.processes or self.processes[pid].state == 'Terminated': return None
+        if not isinstance(burst_time, (int, float)) or burst_time < 0: raise ValueError('Burst time must be non-negative')
+        tid = self.tid_counter; self.tid_counter += 1
+        t = TCB(tid, pid, name, burst_time); self.threads[tid] = t
         self.processes[pid].thread_ids.append(tid)
+        return t.get_details()
 
-        return thread.get_details()
-    
-    def change_process_state(self, pid, new_state):
-        if pid not in self.processes:
-           return None
+    def change_process_state(self, pid, state):
+        if pid not in self.processes: return None
+        if state not in self.VALID_STATES: return False
+        self.processes[pid].state = state
+        if state == 'Terminated':
+            for tid in self.processes[pid].thread_ids: self.threads[tid].state = 'Terminated'
+            if self.current_process == pid: self.current_process = None
+        elif state == 'Running': self.current_process = pid
+        elif self.current_process == pid: self.current_process = None
+        return self.processes[pid].get_details()
 
-        valid_states = [
-        "New",
-        "Ready",
-        "Running",
-        "Waiting",
-        "Terminated"
-        ]
-        if new_state not in valid_states:
-          return False
+    def change_thread_state(self, tid, state):
+        if tid not in self.threads: return None
+        if state not in self.VALID_STATES: return False
+        self.threads[tid].state = state
+        return self.threads[tid].get_details()
 
-        process = self.processes[pid]
-        process.state = new_state
-        return process.get_details()
-    
-    def change_thread_state(self, tid, new_state):
-
-        if tid not in self.threads:
-          return None
-
-        valid_states = [
-        "New",
-        "Ready",
-        "Running",
-        "Waiting",
-        "Terminated"
-    ]
-
-        if new_state not in valid_states:
-             return False
- 
-        thread = self.threads[tid]
-        thread.state = new_state
-
-        return thread.get_details()
-    
-    def terminate_process(self, pid):
-        if pid not in self.processes:
-          return None
-
-        process = self.processes[pid]
-
-        process.state = "Terminated"
-
-        for tid in process.thread_ids:
-           self.threads[tid].state = "Terminated"
-        
-        # Clear current process if it is being terminated
-        if self.current_process == pid:
-          self.current_process = None
-
-        return process.get_details()
-    
-    def terminate_thread(self, tid):
-
-      if tid not in self.threads:
-        return None
-
-      thread = self.threads[tid]
-      thread.state = "Terminated"
-
-      return thread.get_details()
-    
-    def get_all_processes(self):
-
-      process_list = []
-
-      for process in self.processes.values():
-        process_list.append(process.get_details())
-
-      return process_list
-    
-    def get_all_threads(self):
-
-       thread_list = []
-
-       for thread in self.threads.values():
-        thread_list.append(thread.get_details())
-
-       return thread_list
-    
-    def get_thread(self, tid):
-
-      if tid not in self.threads:
-        return None
-
-      return self.threads[tid].get_details()
-    
-    #context switching
+    def terminate_process(self, pid): return self.change_process_state(pid, 'Terminated')
+    def terminate_thread(self, tid): return self.change_thread_state(tid, 'Terminated')
+    def get_all_processes(self): return [p.get_details() for p in self.processes.values()]
+    def get_all_threads(self): return [t.get_details() for t in self.threads.values()]
+    def get_thread(self, tid): return self.threads[tid].get_details() if tid in self.threads else None
 
     def context_switch(self, pid):
+        if pid not in self.processes: return None
+        if self.processes[pid].state == 'Terminated': return {'error': 'Cannot switch to a terminated process'}
+        if self.current_process in self.processes and self.processes[self.current_process].state == 'Running':
+            self.processes[self.current_process].state = 'Ready'
+        self.processes[pid].state = 'Running'; self.current_process = pid
+        return {'message': f'Context switched to Process {pid}', 'current_process': pid}
 
-      if pid not in self.processes:
-        return None
-
-      if self.processes[pid].state == "Terminated":
-        return {"error": "Cannot switch to a terminated process"}
-
-      if self.current_process is not None:
-        current = self.processes[self.current_process]
-
-        if current.state == "Running":
-            current.state = "Ready"
-
-      self.processes[pid].state = "Running"
-      self.current_process = pid
-
-      return {
-        "message": f"Context switched to Process {pid}",
-        "current_process": pid
-    }
     def get_current_process(self):
-
-      if self.current_process is None:
-        return None
-
-      return self.processes[self.current_process].get_details()
+        return self.processes[self.current_process].get_details() if self.current_process in self.processes else None
