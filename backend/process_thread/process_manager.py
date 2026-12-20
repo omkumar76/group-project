@@ -93,7 +93,7 @@ class ProcessManager:
         # Clear current process if it is being terminated
         if self.current_process == pid:
           self.current_process = None
-
+  
         return process.get_details()
     
     def terminate_thread(self, tid):

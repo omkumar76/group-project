@@ -1,9 +1,6 @@
-
 import threading
 import time
 from collections import deque
-
-
 class ProducerConsumer:
 
     def __init__(self, capacity=5):

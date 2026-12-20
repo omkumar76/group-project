@@ -1,8 +1,5 @@
-
 import threading
 import time
-
-
 class ReadersWriters:
 
     def __init__(self):

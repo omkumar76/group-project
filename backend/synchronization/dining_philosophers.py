@@ -1,10 +1,6 @@
-
 import threading
 import time
-
-
 class DiningPhilosophers:
-
     def __init__(self, total_philosophers=5):
 
         self.total = total_philosophers

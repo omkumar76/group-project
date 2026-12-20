@@ -1,8 +1,6 @@
 import threading
 import time
 from collections import deque
-
-
 class SleepingBarber:
 
     def __init__(self, waiting_chairs=3):
