@@ -5,6 +5,26 @@ class VirtualDisk:
         self.total_blocks=total_blocks; self.blocks=[None]*total_blocks; self.fat=[self.FREE]*total_blocks
         self.directory={}; self.directories={'root':{'parent':None,'children':[],'files':[]}}
         self.read_count=self.write_count=self.delete_count=0
+        self.log=[]; self._seq=0; self._quiet=False
+    def _log(self,text):
+        if self._quiet: return
+        self._seq+=1; self.log.append({'seq':self._seq,'text':text}); del self.log[:-100]
+    def get_chain(self,start):
+        chain=[]; seen=set(); cur=start
+        while isinstance(cur,int) and cur!=self.END and cur not in seen and 0<=cur<self.total_blocks and self.fat[cur]!=self.FREE:
+            seen.add(cur); chain.append(cur); cur=self.fat[cur]
+        return chain
+    def get_file_table(self):
+        table=[]
+        for path in sorted(self.directory):
+            start=self.directory[path]; chain=self.get_chain(start)
+            size=sum(len(self.blocks[b] or '') for b in chain)
+            table.append({'path':path,'start_block':start,'chain':chain,'size':size,'blocks_used':len(chain),'wasted_bytes':len(chain)*self.BLOCK_SIZE-size})
+        return table
+    def find_file_entry(self,name):
+        for entry in self.get_file_table():
+            if entry['path']==name or entry['path']=='root/'+name.strip('/'): return entry
+        return None
     def _dir(self,path):
         path=(path or 'root').strip('/')
         if path in ('','.') : path='root'
@@ -23,7 +43,8 @@ class VirtualDisk:
         if parent not in self.directories or not dirname or '/' in dirname: return False
         path=f'{parent}/{dirname}'
         if path in self.directories or path in self.directory: return False
-        self.directories[path]={'parent':parent,'children':[],'files':[]}; self.directories[parent]['children'].append(path); return True
+        self.directories[path]={'parent':parent,'children':[],'files':[]}; self.directories[parent]['children'].append(path)
+        self._log(f'mkdir {path}: new directory entry created. Folders need no data blocks.'); return True
     def list_directories(self): return sorted(self.directories)
     def list_files(self): return sorted(self.directory)
     def get_directory_tree(self,path='root'):
@@ -46,8 +67,11 @@ class VirtualDisk:
         _,name=self._parent_and_name(path)
         if name in self.directories[parent]['files']: return False
         blocks=self.allocate_blocks(data)
-        if blocks is None: return False
-        self.directory[path]=blocks[0]; self.directories[parent]['files'].append(name); return True
+        if blocks is None:
+            self._log(f'create {path} FAILED: needs {max(1,(len(str(data))+self.BLOCK_SIZE-1)//self.BLOCK_SIZE)} block(s) but the disk is full.'); return False
+        self.directory[path]=blocks[0]; self.directories[parent]['files'].append(name)
+        chain=' \u2192 '.join(map(str,blocks))+' \u2192 END'
+        self._log(f'create {path}: {len(str(data))} bytes need {len(blocks)} block(s). Took the first free blocks {blocks}; FAT chain {chain}; directory entry points to block {blocks[0]}.'); return True
     def read_file(self,start_block):
         if not isinstance(start_block,int) or not 0<=start_block<self.total_blocks or self.fat[start_block]==self.FREE: return None
         chunks=[]; current=start_block; visited=set()
@@ -58,7 +82,10 @@ class VirtualDisk:
     def open_file(self,filename,parent='root'):
         path=self._file(filename,parent)
         if path not in self.directory and filename in self.directory: path=filename
-        return self.read_file(self.directory[path]) if path in self.directory else None
+        if path not in self.directory: return None
+        chain=self.get_chain(self.directory[path]); content=self.read_file(self.directory[path])
+        if content is not None: self._log(f'read {path}: found start block {chain[0] if chain else "?"} in the directory, then followed the FAT chain {chain} ({len(chain)} block read(s)).')
+        return content
     def delete_file(self,start_block):
         if not isinstance(start_block,int) or not 0<=start_block<self.total_blocks or self.fat[start_block]==self.FREE: return False
         current=start_block; visited=set()
@@ -70,19 +97,26 @@ class VirtualDisk:
         path=self._file(filename,parent)
         if path not in self.directory and filename in self.directory: path=filename
         if path not in self.directory: return False
-        start=self.directory[path]
+        start=self.directory[path]; chain=self.get_chain(start)
         if not self.delete_file(start): return False
+        self._log(f'delete {path}: freed blocks {chain} (FAT entries set back to -1) and removed the directory entry. The old data stays in the blocks until they are reused.')
         del self.directory[path]; folder,name=self._parent_and_name(path)
         if folder in self.directories and name in self.directories[folder]['files']: self.directories[folder]['files'].remove(name)
         return True
     def update_file(self,filename,data,parent='root'):
         path=self._file(filename,parent)
         if path not in self.directory: return False
-        old=self.open_file(path)
-        if not self.remove_file(path): return False
-        folder,_=self._parent_and_name(path)
-        if self.create_file(path,data,folder): return True
-        self.create_file(path,old,folder); return False
+        old_chain=self.get_chain(self.directory[path]); self._quiet=True
+        try:
+            old=self.open_file(path)
+            if not self.remove_file(path): return False
+            folder,_=self._parent_and_name(path)
+            if self.create_file(path,data,folder): ok=True
+            else: self.create_file(path,old,folder); ok=False
+        finally: self._quiet=False
+        if ok: self._log(f'write {path}: {len(str(data))} bytes. Old blocks {old_chain} were freed and the new data went into blocks {self.get_chain(self.directory[path])}.')
+        else: self._log(f'write {path} FAILED: not enough free blocks. The original file was restored.')
+        return ok
     def get_file_info(self,filename,parent='root'):
         path=self._file(filename,parent)
         if path not in self.directory and filename in self.directory: path=filename
@@ -95,7 +129,9 @@ class VirtualDisk:
         if path=='root' or path not in self.directories: return False
         d=self.directories[path]
         if d['children'] or d['files']: return False
-        parent=d['parent']; self.directories[parent]['children'].remove(path); del self.directories[path]; return True
+        parent=d['parent']; self.directories[parent]['children'].remove(path); del self.directories[path]
+        self._log(f'rmdir {path}: empty directory removed.'); return True
     def get_status(self):
         used=sum(x!=self.FREE for x in self.fat)
-        return {'total_blocks':self.total_blocks,'used_blocks':used,'free_blocks':self.total_blocks-used,'fat':list(self.fat),'blocks':list(self.blocks),'read_operations':self.read_count,'write_operations':self.write_count,'delete_operations':self.delete_count,'block_size':self.BLOCK_SIZE}
+        table=self.get_file_table()
+        return {'total_blocks':self.total_blocks,'used_blocks':used,'free_blocks':self.total_blocks-used,'fat':list(self.fat),'blocks':list(self.blocks),'read_operations':self.read_count,'write_operations':self.write_count,'delete_operations':self.delete_count,'block_size':self.BLOCK_SIZE,'file_table':table,'internal_fragmentation':sum(e['wasted_bytes'] for e in table),'log':list(reversed(self.log[-40:]))}
