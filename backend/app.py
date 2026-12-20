@@ -1,3 +1,4 @@
+
 from flask import Flask, jsonify, request
 from flask_cors import CORS
 import time
@@ -24,7 +25,10 @@ reader_counter = 0
 writer_counter = 0
 dp = DiningPhilosophers(total_philosophers=5)
 sb = SleepingBarber(waiting_chairs=3)
-barber_thread = threading.Thread(target=sb.barber_work, daemon=True)
+barber_thread = threading.Thread(
+    target=sb.barber_work,
+    daemon=True
+)
 customer_counter = 0
 
 barber_thread.start()
@@ -37,26 +41,25 @@ app.register_blueprint(create_memory_blueprint())
 app.register_blueprint(create_virtual_memory_blueprint())
 pm = ProcessManager()
 
-
 @app.route("/")
 def home():
-    return jsonify({"message": "Operating System Simulator Backend Running"})
+    return jsonify({
+        "message": "Operating System Simulator Backend Running"
+    })
 
 
 @app.route("/api/producer-consumer/status", methods=["GET"])
 def status():
     buffer = list(pc.buffer)
 
-    return jsonify(
-        {
-            "buffer": buffer,
-            "capacity": pc.capacity,
-            "empty_slots": pc.capacity - len(buffer),
-            "full_slots": len(buffer),
-            "mutex_locked": pc.mutex.locked(),
-            "log": pc.log,
-        }
-    )
+    return jsonify({
+        "buffer": buffer,
+        "capacity": pc.capacity,
+        "empty_slots": pc.capacity - len(buffer),
+        "full_slots": len(buffer),
+        "mutex_locked": pc.mutex.locked(),
+        "log": pc.log
+    })
 
 
 @app.route("/api/producer-consumer/produce", methods=["POST"])
@@ -77,14 +80,12 @@ def produce():
             # Demonstration delay to make mutex locking observable
             time.sleep(0.8)
 
-            pc.log.append(
-                {
-                    "action": "produce",
-                    "item": item,
-                    "buffer": list(pc.buffer),
-                    "message": f"Producer produced: {item}",
-                }
-            )
+            pc.log.append({
+                "action": "produce",
+                "item": item,
+                "buffer": list(pc.buffer),
+                "message": f"Producer produced: {item}"
+            })
 
     except Exception:
         pc.empty.release()
@@ -92,9 +93,10 @@ def produce():
 
     pc.full.release()
 
-    return jsonify(
-        {"message": f"Item {item} produced successfully", "buffer": list(pc.buffer)}
-    )
+    return jsonify({
+        "message": f"Item {item} produced successfully",
+        "buffer": list(pc.buffer)
+    })
 
 
 @app.route("/api/producer-consumer/consume", methods=["POST"])
@@ -110,14 +112,12 @@ def consume():
             # Demonstration delay to make mutex locking observable
             time.sleep(0.8)
 
-            pc.log.append(
-                {
-                    "action": "consume",
-                    "item": item,
-                    "buffer": list(pc.buffer),
-                    "message": f"Consumer consumed: {item}",
-                }
-            )
+            pc.log.append({
+                "action": "consume",
+                "item": item,
+                "buffer": list(pc.buffer),
+                "message": f"Consumer consumed: {item}"
+            })
 
     except Exception:
         pc.full.release()
@@ -125,32 +125,27 @@ def consume():
 
     pc.empty.release()
 
-    return jsonify(
-        {
-            "message": f"Item {item} consumed successfully",
-            "item": item,
-            "buffer": list(pc.buffer),
-        }
-    )
+    return jsonify({
+        "message": f"Item {item} consumed successfully",
+        "item": item,
+        "buffer": list(pc.buffer)
+    })
 
 
 # READER-WRITER APIs
 
-
 @app.route("/api/readers-writers/status", methods=["GET"])
 def rw_status():
     with rw.condition:
-        return jsonify(
-            {
-                "shared_data": rw.shared_data,
-                "active_readers": rw.active_readers,
-                "waiting_readers": rw.waiting_readers,
-                "waiting_writers": rw.waiting_writers,
-                "writer_active": rw.writer_active,
-                "read_count": rw.read_count,
-                "log": list(rw.log),
-            }
-        )
+        return jsonify({
+            "shared_data": rw.shared_data,
+            "active_readers": rw.active_readers,
+            "waiting_readers": rw.waiting_readers,
+            "waiting_writers": rw.waiting_writers,
+            "writer_active": rw.writer_active,
+            "read_count": rw.read_count,
+            "log": list(rw.log)
+        })
 
 
 @app.route("/api/readers-writers/reader", methods=["POST"])
@@ -160,13 +155,17 @@ def start_reader():
     reader_counter += 1
     reader_id = reader_counter
 
-    thread = threading.Thread(target=rw.start_read, args=(reader_id,), daemon=True)
+    thread = threading.Thread(
+        target=rw.start_read,
+        args=(reader_id,),
+        daemon=True
+    )
     thread.start()
 
-    return (
-        jsonify({"message": f"Reader {reader_id} started", "reader_id": reader_id}),
-        202,
-    )
+    return jsonify({
+        "message": f"Reader {reader_id} started",
+        "reader_id": reader_id
+    }), 202
 
 
 @app.route("/api/readers-writers/writer", methods=["POST"])
@@ -183,29 +182,26 @@ def start_writer():
     writer_id = writer_counter
 
     thread = threading.Thread(
-        target=rw.start_write, args=(writer_id, str(new_data)), daemon=True
+        target=rw.start_write,
+        args=(writer_id, str(new_data)),
+        daemon=True
     )
     thread.start()
 
-    return (
-        jsonify({"message": f"Writer {writer_id} started", "writer_id": writer_id}),
-        202,
-    )
-
-
+    return jsonify({
+        "message": f"Writer {writer_id} started",
+        "writer_id": writer_id
+    }), 202
 # DINING PHILOSOPHERS APIs
-
 
 @app.route("/api/dining-philosophers/status", methods=["GET"])
 def dp_status():
     with dp.mutex:
-        return jsonify(
-            {
-                "total_philosophers": dp.total,
-                "states": dp.states.copy(),
-                "log": dp.log.copy(),
-            }
-        )
+        return jsonify({
+            "total_philosophers": dp.total,
+            "states": dp.states.copy(),
+            "log": dp.log.copy()
+        })
 
 
 @app.route("/api/dining-philosophers/dine", methods=["POST"])
@@ -225,27 +221,32 @@ def start_dining():
     if philosopher_id < 0 or philosopher_id >= dp.total:
         return jsonify({"error": "Invalid philosopher ID"}), 400
 
-    thread = threading.Thread(target=dp.dine, args=(philosopher_id,), daemon=True)
+    thread = threading.Thread(
+        target=dp.dine,
+        args=(philosopher_id,),
+        daemon=True
+    )
     thread.start()
 
-    return jsonify({"message": f"Philosopher {philosopher_id + 1} started dining"}), 202
+    return jsonify({
+        "message": f"Philosopher {philosopher_id + 1} started dining"
+    }), 202
 
 
 # SLEEPING BARBER APIs
 
-
 @app.route("/api/sleeping-barber/status", methods=["GET"])
 def sb_status():
     with sb.mutex:
-        return jsonify(
-            {
-                "waiting_chairs": sb.waiting_chairs,
-                "waiting_customers": list(sb.customers),
-                "barber_status": ("Sleeping" if sb.barber_sleeping else "Working"),
-                "current_customer": sb.current_customer,
-                "log": sb.log.copy(),
-            }
-        )
+        return jsonify({
+            "waiting_chairs": sb.waiting_chairs,
+            "waiting_customers": list(sb.customers),
+            "barber_status": (
+                "Sleeping" if sb.barber_sleeping else "Working"
+            ),
+            "current_customer": sb.current_customer,
+            "log": sb.log.copy()
+        })
 
 
 @app.route("/api/sleeping-barber/customer", methods=["POST"])
@@ -257,21 +258,21 @@ def add_customer():
     customer_counter += 1
     customer_id = customer_counter
 
-    thread = threading.Thread(target=sb.arrive, args=(customer_id,), daemon=True)
+    thread = threading.Thread(
+        target=sb.arrive,
+        args=(customer_id,),
+        daemon=True
+    )
     thread.start()
 
-    return (
-        jsonify(
-            {"message": f"Customer {customer_id} arrived", "customer_id": customer_id}
-        ),
-        202,
-    )
-
+    return jsonify({
+        "message": f"Customer {customer_id} arrived",
+        "customer_id": customer_id
+    }), 202
 
 # MINI FILE SYSTEM routes are registered through the file-system blueprint above.
 
 # PROCESS AND THREAD SIMULATOR APIs
-
 
 @app.route("/api/processes", methods=["POST"])
 def create_process():
@@ -287,15 +288,13 @@ def create_process():
     process = pm.create_process(name.strip(), priority, memory)
 
     return jsonify(process), 201
-
-
 @app.route("/api/processes", methods=["GET"])
 def get_processes():
     processes = pm.get_all_processes()
 
-    return jsonify({"processes": processes})
-
-
+    return jsonify({
+        "processes": processes
+    })
 @app.route("/api/processes/<int:pid>/threads", methods=["POST"])
 def create_thread(pid):
     data = request.get_json(silent=True) or {}
@@ -311,16 +310,17 @@ def create_thread(pid):
     if thread is None:
         return jsonify({"error": "Process not found"}), 404
 
+    if "error" in thread:
+        return jsonify(thread), 400
+
     return jsonify(thread), 201
-
-
 @app.route("/api/threads", methods=["GET"])
 def get_threads():
     threads = pm.get_all_threads()
 
-    return jsonify({"threads": threads})
-
-
+    return jsonify({
+        "threads": threads
+    })
 @app.route("/api/threads/<int:tid>", methods=["GET"])
 def get_thread(tid):
     thread = pm.get_thread(tid)
@@ -329,8 +329,6 @@ def get_thread(tid):
         return jsonify({"error": "Thread not found"}), 404
 
     return jsonify(thread)
-
-
 @app.route("/api/processes/<int:pid>/state", methods=["PATCH"])
 def update_process_state(pid):
     data = request.get_json(silent=True) or {}
@@ -348,9 +346,10 @@ def update_process_state(pid):
     if result is False:
         return jsonify({"error": "Invalid process state"}), 400
 
+    if "error" in result:
+        return jsonify(result), 400
+
     return jsonify(result)
-
-
 @app.route("/api/threads/<int:tid>/state", methods=["PATCH"])
 def update_thread_state(tid):
     data = request.get_json(silent=True) or {}
@@ -368,9 +367,10 @@ def update_thread_state(tid):
     if result is False:
         return jsonify({"error": "Invalid thread state"}), 400
 
+    if "error" in result:
+        return jsonify(result), 400
+
     return jsonify(result)
-
-
 @app.route("/api/processes/<int:pid>", methods=["DELETE"])
 def terminate_process(pid):
     result = pm.terminate_process(pid)
@@ -378,9 +378,10 @@ def terminate_process(pid):
     if result is None:
         return jsonify({"error": "Process not found"}), 404
 
-    return jsonify({"message": "Process terminated successfully", "process": result})
-
-
+    return jsonify({
+        "message": "Process terminated successfully",
+        "process": result
+    })
 @app.route("/api/threads/<int:tid>", methods=["DELETE"])
 def terminate_thread(tid):
     result = pm.terminate_thread(tid)
@@ -388,9 +389,10 @@ def terminate_thread(tid):
     if result is None:
         return jsonify({"error": "Thread not found"}), 404
 
-    return jsonify({"message": "Thread terminated successfully", "thread": result})
-
-
+    return jsonify({
+        "message": "Thread terminated successfully",
+        "thread": result
+    })
 @app.route("/api/processes/<int:pid>/context-switch", methods=["POST"])
 def context_switch(pid):
     result = pm.context_switch(pid)
@@ -402,8 +404,6 @@ def context_switch(pid):
         return jsonify(result), 400
 
     return jsonify(result)
-
-
 @app.route("/api/processes/current", methods=["GET"])
 def get_current_process():
     process = pm.get_current_process()
@@ -413,6 +413,9 @@ def get_current_process():
 
     return jsonify(process)
 
+@app.route("/api/process-log", methods=["GET"])
+def get_process_log():
+    return jsonify(pm.get_events())
 
 if __name__ == "__main__":
     app.run(debug=True, port=5000, threaded=True)

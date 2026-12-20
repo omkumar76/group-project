@@ -26,6 +26,8 @@ function Button({ children, onClick, danger = false, disabled = false }) {
   </button>;
 }
 
+const COLORS = ["#3b82f6", "#f59e0b", "#10b981", "#ec4899", "#8b5cf6", "#ef4444", "#06b6d4", "#84cc16"];
+
 export default function MiniFileSystem() {
   const [status, setStatus] = useState(null);
   const [tree, setTree] = useState(null);
@@ -130,6 +132,12 @@ export default function MiniFileSystem() {
     });
   }
 
+  const table = status?.file_table || [];
+  const owner = {};
+  table.forEach((f, i) => f.chain.forEach(b => { owner[b] = { path: f.path, color: COLORS[i % COLORS.length] }; }));
+  const entry = table.find(f => f.path === selected);
+  const contiguous = entry ? entry.chain.every((b, i) => i === 0 || b === entry.chain[i - 1] + 1) : true;
+
   function renderTree(node) {
     if (!node) return null;
     const path = node.path || (node.name === "root" ? "root" : `${parent}/${node.name}`);
@@ -147,13 +155,18 @@ export default function MiniFileSystem() {
   }
 
   return <div className="space-y-5">
+    <div className="sticky top-2 z-20 space-y-2 rounded-lg bg-slate-900">
+      {message && <p className="rounded-lg border border-green-500/30 bg-green-500/10 p-3 text-sm text-green-300">{message}</p>}
+      {error && <p className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">{error}</p>}
+    </div>
     <Panel title="Virtual Disk Overview">
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-5">
         {[
           ["Total blocks", status?.total_blocks ?? "—"],
           ["Used blocks", status?.used_blocks ?? "—"],
           ["Free blocks", status?.free_blocks ?? "—"],
           ["Block size", status?.block_size ? `${status.block_size} bytes` : "—"],
+          ["Wasted in last blocks", status ? `${status.internal_fragmentation} bytes` : "—"],
         ].map(([label, value]) => <div key={label} className="rounded-lg bg-slate-900 p-3">
           <p className="text-xs text-slate-400">{label}</p><p className="mt-1 text-xl font-bold text-blue-300">{value}</p>
         </div>)}
@@ -201,8 +214,55 @@ export default function MiniFileSystem() {
       </Panel>
     </div>
 
+    <Panel title="Disk block map (the virtual disk)">
+      <p className="mb-3 text-xs text-slate-400">Each square is one {status?.block_size ?? 100}-byte block. The same colour means the same file. Hover a block to see its FAT entry, or click it to open its file. Delete a file in the middle and create a bigger one to watch a file get split across the gaps.</p>
+      <div className="grid gap-1" style={{ gridTemplateColumns: "repeat(10, minmax(0, 1fr))" }}>
+        {(status?.fat || []).map((next, b) => {
+          const o = owner[b];
+          const inSelected = entry && entry.chain.includes(b);
+          const tip = next === -1 ? `Block ${b}: free (FAT = -1)`
+            : next === -2 ? `Block ${b}: ${o?.path ?? "used"}. Last block of the file (FAT = -2, END)`
+            : `Block ${b}: ${o?.path ?? "used"}. Next block is ${next} (FAT = ${next})`;
+          return <button key={b} title={tip} onClick={() => o && openFile(o.path)}
+            className={`aspect-square rounded text-[10px] font-semibold ${next === -1 ? "bg-slate-700 text-slate-500" : "text-white"} ${inSelected ? "ring-2 ring-white" : ""}`}
+            style={next === -1 ? undefined : { backgroundColor: o?.color ?? "#64748b" }}>{b}</button>;
+        })}
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2 text-xs">
+        <span className="rounded bg-slate-700 px-2 py-1 text-slate-300">free</span>
+        {table.map((f, i) => <span key={f.path} className="rounded px-2 py-1 text-white" style={{ backgroundColor: COLORS[i % COLORS.length] }}>{f.path}</span>)}
+      </div>
+    </Panel>
+
+    {entry && <Panel title={`How ${entry.path} is stored (FAT chain)`}>
+      <p className="text-sm text-slate-300">The directory entry says <b>{entry.path}</b> starts at <b>block {entry.start_block}</b>. After that, the FAT (File Allocation Table) tells the OS which block comes next.</p>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        {entry.chain.map((b, i) => <span key={b} className="flex items-center gap-2">
+          <span className="rounded px-3 py-2 text-xs font-bold text-white" style={{ backgroundColor: owner[b]?.color }}>block {b}</span>
+          <span className="text-xs text-slate-400">{i < entry.chain.length - 1 ? "→" : "→ END"}</span>
+        </span>)}
+      </div>
+      <div className="mt-4 overflow-x-auto"><table className="w-full text-left text-xs">
+        <thead className="text-slate-400"><tr><th className="p-2">Block</th><th className="p-2">FAT entry</th><th className="p-2">Meaning</th></tr></thead>
+        <tbody>{entry.chain.map(b => <tr key={b} className="border-t border-slate-700">
+          <td className="p-2">{b}</td><td className="p-2 font-mono">{status.fat[b]}</td>
+          <td className="p-2 text-slate-300">{status.fat[b] === -2 ? "-2 means END: this is the last block of the file" : `the next block of the file is block ${status.fat[b]}`}</td>
+        </tr>)}</tbody></table></div>
+      <p className="mt-3 text-xs text-slate-300">Size: {entry.size} bytes in {entry.blocks_used} block(s) = {entry.blocks_used * status.block_size} bytes reserved, so <b>{entry.wasted_bytes} bytes are wasted</b> in the last block (internal fragmentation).</p>
+      <p className="mt-1 text-xs text-slate-400">{entry.blocks_used === 1 ? "This file fits in a single block." : contiguous ? "These blocks happen to sit side by side." : "These blocks are NOT side by side: the file is scattered over the disk. The FAT chain still lets the OS read it in the right order."}</p>
+    </Panel>}
+
+    <Panel title="Directory table (file → starting block)">
+      <div className="overflow-x-auto"><table className="w-full text-left text-xs">
+        <thead className="text-slate-400"><tr><th className="p-2">File</th><th className="p-2">Start block</th><th className="p-2">Blocks in order</th><th className="p-2">Size</th><th className="p-2">Wasted</th></tr></thead>
+        <tbody>{table.map(f => <tr key={f.path} onClick={() => openFile(f.path)} className={`cursor-pointer border-t border-slate-700 hover:bg-slate-700/40 ${selected === f.path ? "bg-slate-700/40" : ""}`}>
+          <td className="p-2">{f.path}</td><td className="p-2">{f.start_block}</td><td className="p-2 font-mono">{f.chain.join(" → ")}</td><td className="p-2">{f.size} B</td><td className="p-2">{f.wasted_bytes} B</td>
+        </tr>)}</tbody></table>
+        {!table.length && <p className="p-3 text-sm text-slate-500">No files yet. Create one in the explorer.</p>}</div>
+    </Panel>
+
     <Panel title="File System Shell">
-      <p className="mb-3 text-xs text-slate-400">Try: help, ls, tree, mkdir docs, touch notes.txt, write notes.txt Hello OS, cat notes.txt, rm notes.txt, df</p>
+      <p className="mb-3 text-xs text-slate-400">Try: help, ls, tree, mkdir docs, touch notes.txt, write notes.txt Hello OS, cat notes.txt, stat notes.txt, rm notes.txt, df</p>
       <pre className="mb-3 max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-black p-3 font-mono text-xs text-green-300">{terminal}</pre>
       <form onSubmit={executeCommand} className="flex gap-2">
         <input value={command} onChange={e => setCommand(e.target.value)} placeholder="Enter a file-system command…" className="min-w-0 flex-1 rounded-lg border border-slate-600 bg-slate-900 px-3 py-2 font-mono text-sm text-white" />
@@ -210,7 +270,12 @@ export default function MiniFileSystem() {
       </form>
     </Panel>
 
-    {message && <p className="rounded-lg border border-green-500/30 bg-green-500/10 p-3 text-sm text-green-300">{message}</p>}
-    {error && <p className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">{error}</p>}
+    <Panel title="Disk activity log (what the file system just did)">
+      <ul className="max-h-72 space-y-2 overflow-auto text-xs">
+        {(status?.log || []).map(e => <li key={e.seq} className="rounded-lg bg-slate-900 p-3"><span className="font-mono text-slate-500">#{e.seq}</span> <span className="text-slate-200">{e.text}</span></li>)}
+        {!(status?.log || []).length && <li className="text-sm text-slate-500">Nothing yet. Create, open, edit or delete a file.</li>}
+      </ul>
+    </Panel>
+
   </div>;
 }
